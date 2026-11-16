@@ -1,0 +1,90 @@
+name: academic-typesetting
+version: 1.0.0
+description: 已有 Markdown/QMD 源文件排版为 PDF 或 DOCX，并运行版面与交付 QA。
+owners: [zhangtao]
+entrypoints:
+  render_pdf:
+    kind: command
+    command: python scripts/build.py --config {typeset_config}
+    workdir: "{academic_typesetting_root}"
+    inputs: [typeset_config]
+    outputs: [pdf]
+    description: 按 typeset.yaml 生成 PDF；配置里的 output 必须是 .pdf。
+  render_docx:
+    kind: command
+    command: python scripts/build.py --config {typeset_config}
+    workdir: "{academic_typesetting_root}"
+    inputs: [typeset_config]
+    outputs: [docx]
+    description: 同一 build.py；typeset.yaml 的 output 指向 .docx。
+  preflight:
+    kind: command
+    command: python scripts/preflight.py {source_md} --tools
+    workdir: "{academic_typesetting_root}"
+    inputs: [source_md]
+    outputs: []
+    description: 检查字体缺字与 pandoc/xelatex 是否可用。
+triggers:
+  include: [排版, 论文, 报告, 课程报告, 三线表, PDF, DOCX, PPTX, 学位论文, 中文排版]
+  exclude: [写正文, 英文润色, 画数据图, 画载体图, 读 PDF]
+inputs:
+  typeset_config:
+    type: path
+    required: true
+    extensions: [.yaml, .yml]
+    description: build.py 的 typeset.yaml；路径相对该文件所在目录。
+  source_md:
+    type: path
+    required: true
+    extensions: [.md, .qmd]
+    description: 单一 Markdown/QMD 源。
+  lang:
+    type: string
+    required: false
+    enum: [zh, en]
+    description: QA 与模板语言，默认 zh。
+outputs:
+  pdf:
+    type: path
+    required: false
+    extensions: [.pdf]
+  docx:
+    type: path
+    required: false
+    extensions: [.docx]
+qa:
+  preflight:
+    - name: font-and-tools
+      command: python scripts/preflight.py {source_md} --tools
+      level: blocking
+  semantic: []
+  technical:
+    - name: pdf-layout
+      command: python scripts/qa_pdf.py {pdf} --lang {lang}
+      level: blocking
+    - name: docx-layout
+      command: python scripts/qa_docx.py {docx} --lang {lang}
+      level: blocking
+  delivery:
+    - name: page-fill
+      command: python scripts/qa_pdf.py {pdf} --lang {lang} --fill 0.80
+      level: warning
+dependencies:
+  external: [pandoc, xelatex]
+  python: [PyYAML, pymupdf]
+  tools:
+    pandoc: ">=3.0"
+    xelatex: ">=2023"
+fallback:
+  on_failure: retry_once
+  alternative_skill: null
+verification:
+  levels: [static, integration, e2e]
+  evidence:
+    - tests/regression.py
+    - ../../000 cc/multi-agent-workbench/real-tasks/pe-brief/typeset
+  last_verified: "2026-11-10"
+  notes: build.py/qa_pdf.py/qa_docx.py 已在 PE 简报与课程报告上实跑；qa_docx 与 qa_pdf 按输出类型二选一。
+metadata:
+  source: local skill
+  qa_owner: skill
