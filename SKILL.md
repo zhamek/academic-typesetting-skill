@@ -80,6 +80,7 @@ python "$S/scripts/qa_docx.py" output/report.docx
 | `references/latex-pdf.md` | PDF 路径：文档类、几何、浮动体、表格列宽、原始 LaTeX 块的坑 |
 | `references/non-latex.md` | 出 DOCX/PPTX：lua 过滤器、参考模板、三线表修正 |
 | `references/figures.md` | 插图：矢量、按印刷宽度作图、图内字体、matplotlib 陷阱 |
+| `references/report-style-branches.md` | 课程/期刊/政策/技术/基金/公文分支；默认 A；先选分支再排版 |
 | `references/qa-gate.md` | 每次交付前；以及版面出问题时的诊断顺序 |
 
 同时在 `templates/`：`header-cn.tex`（单栏中文前导）、`header-paper.tex`（双栏论文版式）、
