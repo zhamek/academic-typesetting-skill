@@ -88,3 +88,10 @@ verification:
 metadata:
   source: local skill
   qa_owner: skill
+migration:
+  status: normalized
+  source_format: new
+  target_schema: "1.0"
+  compatibility_test: passed
+  original_manifest_preserved: false
+  notes: Phase 0 真实入口核对；compatibility_test 指命令链可执行，不是完整 E2E。
