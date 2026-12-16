@@ -17,12 +17,17 @@
 % 用 Noto Serif SC，不要用 Source Han Serif SC：后者在本机安装的 Heavy 字重
 % 缺 、。 等 CJK 标点，一旦出现加粗中文就静默吞标点（实测 15 个缺字）。
 \usepackage{xeCJK}
-\setCJKmainfont[AutoFakeBold=2]{Noto Serif SC}
-\setCJKsansfont[AutoFakeBold=2]{SimHei}
+\xeCJKsetup{PunctStyle=quanjiao,AllowBreakBetweenPuncts=true}
+\setCJKmainfont[AutoFakeBold=1.8]{Noto Serif SC}
+\setCJKsansfont[AutoFakeBold=1.8]{SimHei}
 \setCJKmonofont{SimSun}
 \setmainfont{Times New Roman}
 \setsansfont{Arial}
 \setmonofont{Consolas}
+\IfFileExists{unicode-math.sty}{\usepackage{unicode-math}\IfFontExistsTF{texgyretermes-math.otf}{\setmathfont{texgyretermes-math.otf}}{}}{}
+\makeatletter
+\@ifpackageloaded{microtype}{\microtypesetup{protrusion=true,expansion=false}}{\IfFileExists{microtype.sty}{\usepackage[protrusion=true,expansion=false]{microtype}}{}}
+\makeatother
 
 % ---- 版面：双栏 ----
 \usepackage[a4paper,top=2cm,bottom=2cm,left=2cm,right=2cm,columnsep=6mm]{geometry}
@@ -51,11 +56,18 @@
 \captionsetup[table]{position=top}
 \renewcommand{\tablename}{表}
 \renewcommand{\figurename}{图}
+\renewcommand{\thetable}{\arabic{table}}
+\renewcommand{\thefigure}{\arabic{figure}}
+\renewcommand{\contentsname}{目录}
 
 % ---- 三线表 ----
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
+\IfFileExists{threeparttable.sty}{\usepackage{threeparttable}}{}
+\IfFileExists{siunitx.sty}{\usepackage{siunitx}}{}
+\IfFileExists{mhchem.sty}{\usepackage{mhchem}}{}
+\IfFileExists{flushend.sty}{\usepackage{flushend}}{}
 \setlength{\heavyrulewidth}{1.5pt}
 \setlength{\lightrulewidth}{0.75pt}
 \setlength{\cmidrulewidth}{0.5pt}

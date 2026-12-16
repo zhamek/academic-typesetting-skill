@@ -25,7 +25,7 @@ entrypoints:
     outputs: []
     description: 检查字体缺字与 pandoc/xelatex 是否可用。
 triggers:
-  include: [排版, 论文, 报告, 课程报告, 三线表, PDF, DOCX, PPTX, 学位论文, 中文排版]
+  include: [排版, 论文, 报告, 课程报告, 三线表, PDF, DOCX, 学位论文, 中文排版]
   exclude: [写正文, 英文润色, 画数据图, 画载体图, 读 PDF]
 inputs:
   typeset_config:

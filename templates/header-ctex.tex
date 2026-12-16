@@ -1,0 +1,105 @@
+% ============================================================
+% 纯中文报告/学位论文前导（配合 ctexart / ctexbook）
+%
+% 与 header-cn.tex 的差别：由 ctex 原生处理中文断行、\zihao 字号与图表名，
+% 可精确使用五号（10.5pt，\zihao{5}）或小四（12pt，\zihao{-4}），
+% 规避 extarticle 静默忽略 10.5pt 的限制。
+% ============================================================
+
+% ---- 字体：Times New Roman + 宋体 / 黑体 / Consolas + Times 数学字体 ----
+\setCJKmainfont[AutoFakeBold=1.8]{SimSun}
+\setCJKsansfont[AutoFakeBold=1.8]{SimHei}
+\setCJKmonofont{SimSun}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+\IfFileExists{unicode-math.sty}{\usepackage{unicode-math}\IfFontExistsTF{texgyretermes-math.otf}{\setmathfont{texgyretermes-math.otf}}{}}{}
+\makeatletter
+\@ifpackageloaded{microtype}{\microtypesetup{protrusion=true,expansion=false}}{\IfFileExists{microtype.sty}{\usepackage[protrusion=true,expansion=false]{microtype}}{}}
+\makeatother
+
+% ---- 段落：五号正文基线 + 中文首行缩进 2 字符 ----
+\AtBeginDocument{\zihao{5}}
+\linespread{1.35}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{2em}
+\widowpenalty=10000
+\clubpenalty=10000
+\raggedbottom
+
+% ---- 标题：黑体，逐级递减 ----
+\ctexset{
+  section = {
+    format = {\sffamily\zihao{4}\bfseries},
+    beforeskip = {14pt plus 3pt minus 2pt},
+    afterskip = {6pt plus 1pt},
+  },
+  subsection = {
+    format = {\sffamily\zihao{-4}\bfseries},
+    beforeskip = {11pt plus 2pt minus 2pt},
+    afterskip = {4pt plus 1pt},
+  },
+  subsubsection = {
+    format = {\sffamily\zihao{5}\bfseries},
+    beforeskip = {9pt plus 2pt minus 2pt},
+    afterskip = {3pt},
+  }
+}
+
+% ---- 交叉引用宏 ----
+\newcommand{\tabref}[1]{表~\ref{#1}}
+\newcommand{\figref}[1]{图~\ref{#1}}
+
+% ---- 图表题注：表题在上、图题在下，编号后留 1em ----
+\usepackage[font=small,labelsep=quad,skip=6pt,justification=centering]{caption}
+\captionsetup[table]{position=top}
+
+% ---- 三线表：1.5 / 0.75 / 1.5pt ----
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\IfFileExists{threeparttable.sty}{\usepackage{threeparttable}}{}
+\IfFileExists{siunitx.sty}{\usepackage{siunitx}}{}
+\IfFileExists{mhchem.sty}{\usepackage{mhchem}}{}
+\setlength{\heavyrulewidth}{1.5pt}
+\setlength{\lightrulewidth}{0.75pt}
+\setlength{\cmidrulewidth}{0.5pt}
+\renewcommand{\arraystretch}{1.10}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% ---- 图与浮动体 ----
+\usepackage{graphicx}
+\usepackage{float}
+\setlength{\textfloatsep}{14pt plus 3pt minus 3pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.80}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.75}
+
+% ---- 页眉页脚 ----
+\usepackage{fancyhdr}
+\usepackage{etoolbox}
+\providecommand{\doctitle}{}
+\providecommand{\docauthor}{}
+\providecommand{\docrightextra}{}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\sffamily\doctitle}
+\fancyhead[R]{\footnotesize\sffamily\docauthor%
+  \ifstrempty{\docrightextra}{}{\quad\docrightextra}}
+\fancyfoot[C]{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\footnotesize\thepage}%
+  \renewcommand{\headrulewidth}{0pt}}
+\setlength{\headheight}{15pt}
+
+% ---- 参考文献：GB/T 7714 开关 ----
+\ifdefined\usegbt
+  \usepackage{gbt7714}
+\fi
+
+% ---- 链接与 PDF 元数据 ----
+\usepackage[unicode,hidelinks]{hyperref}
+\AtBeginDocument{\hypersetup{pdftitle={\doctitle},pdfauthor={\docauthor}}}

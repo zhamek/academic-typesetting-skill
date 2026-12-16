@@ -1,13 +1,13 @@
 -- latex-macros-to-unicode.lua
 --
--- DOCX and PPTX have no LaTeX engine, so two constructs the PDF path depends on
+-- DOCX has no LaTeX engine, so two constructs the PDF path depends on
 -- are silently lost there:
 --   * `\ce{...}` (mhchem) survives only as literal text "$\ce{Mg^2+}$";
 --   * `\qty{}{}` (siunitx) is a RawInline that Pandoc's DOCX writer DROPS whole,
 --     so the quantity vanishes with no warning.
 --
--- This filter rewrites both into Unicode so the non-LaTeX formats match the PDF.
--- Apply it ONLY to docx/pptx. The PDF path must keep the real LaTeX macros.
+-- This filter rewrites both into Unicode so the DOCX output matches the PDF.
+-- Apply it ONLY to docx. The PDF path must keep the real LaTeX macros.
 --
 -- SCOPE: covers charges, subscripts, simple formulae, and the unit macros listed
 -- in MACRO below. It does NOT cover full mhchem (reactions with conditions,

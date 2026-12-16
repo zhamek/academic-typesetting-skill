@@ -1,4 +1,4 @@
-"""Build the DOCX/PPTX reference templates for the academic-typesetting skill.
+"""Build the DOCX reference template for the academic-typesetting skill.
 
 The DOCX reference is derived from Pandoc's own default reference.docx so that
 every style Pandoc's writer expects (Table, Table Caption, Body Text, Compact,
@@ -18,8 +18,6 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
-from pptx import Presentation
-from pptx.util import Inches
 
 TEMPLATE_DIR = Path(__file__).parent.resolve()
 WORKSPACE_DIR = TEMPLATE_DIR.parent.resolve()
@@ -33,12 +31,45 @@ TOP_BOTTOM_SZ = "12"
 HEADER_RULE_SZ = "6"
 
 
-def _set_run_font(style, size=BODY_PT, bold=None, line_spacing=None):
+def _clear_theme_attrs(rfonts):
+    """清除 Word 主题字体属性（*Theme），防止 Office 用 Aptos/等线 覆盖显式指定的字体。"""
+    for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+        key = qn(f"w:{attr}")
+        if key in rfonts.attrib:
+            del rfonts.attrib[key]
+
+
+def _set_first_line_indent(style, chars: int | None = None, zero: bool = False):
+    """设置样式首行缩进；zero=True 时显式归零 firstLine 与 firstLineChars，防止从 Normal 继承。"""
+    ppr = style.element.get_or_add_pPr()
+    ind = ppr.find(qn("w:ind"))
+    if zero:
+        if ind is None:
+            ind = OxmlElement("w:ind")
+            ppr.append(ind)
+        ind.set(qn("w:firstLine"), "0")
+        ind.set(qn("w:firstLineChars"), "0")
+    elif chars is not None:
+        if ind is None:
+            ind = OxmlElement("w:ind")
+            ppr.append(ind)
+        ind.set(qn("w:firstLineChars"), str(chars))
+        ind.set(qn("w:firstLine"), str(chars * 2))
+
+
+def _set_run_font(style, latin=LATIN, east=CJK, size=BODY_PT, bold=None,
+                  italic=None, line_spacing=None, color_rgb=None):
     font = style.font
-    font.name = LATIN
-    font.size = Pt(size)
+    font.name = latin
+    if size is not None:
+        font.size = Pt(size)
     if bold is not None:
         font.bold = bold
+    if italic is not None:
+        font.italic = italic
+    if color_rgb is not None:
+        from docx.shared import RGBColor
+        font.color.rgb = RGBColor(*color_rgb)
     if line_spacing is not None:
         style.paragraph_format.line_spacing = line_spacing
     rpr = style.element.get_or_add_rPr()
@@ -46,10 +77,11 @@ def _set_run_font(style, size=BODY_PT, bold=None, line_spacing=None):
     if rfonts is None:
         rfonts = OxmlElement("w:rFonts")
         rpr.insert(0, rfonts)
-    rfonts.set(qn("w:ascii"), LATIN)
-    rfonts.set(qn("w:hAnsi"), LATIN)
-    rfonts.set(qn("w:cs"), LATIN)
-    rfonts.set(qn("w:eastAsia"), CJK)
+    _clear_theme_attrs(rfonts)
+    rfonts.set(qn("w:ascii"), latin)
+    rfonts.set(qn("w:hAnsi"), latin)
+    rfonts.set(qn("w:cs"), latin)
+    rfonts.set(qn("w:eastAsia"), east)
 
 
 def _add_page_number(section):
@@ -140,44 +172,44 @@ def _build_docx_reference(dest: Path):
         have = {s.name for s in styles}
 
         _set_run_font(styles["Normal"], line_spacing=1.35)
-        for name in ("Body Text", "First Paragraph", "Compact", "Caption",
-                     "Table Caption", "Image Caption", "Bibliography",
-                     "Title", "Subtitle", "Author", "Date"):
+        for name in ("Body Text", "First Paragraph", "Compact", "Bibliography"):
             if name in have:
                 _set_run_font(styles[name], line_spacing=1.35)
+        for name in ("Title", "Subtitle", "Author", "Date"):
+            if name in have:
+                _set_run_font(styles[name], latin="SimHei", east="SimHei", size=None,
+                              line_spacing=1.25, color_rgb=(0, 0, 0))
+                _set_first_line_indent(styles[name], zero=True)
+        for name in ("Caption", "Table Caption", "Image Caption"):
+            if name in have:
+                from docx.enum.text import WD_ALIGN_PARAGRAPH
+                _set_run_font(styles[name], latin="Times New Roman", east="SimSun",
+                              size=9.5, italic=False, line_spacing=1.15, color_rgb=(0, 0, 0))
+                _set_first_line_indent(styles[name], zero=True)
+                styles[name].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                if name == "Table Caption":
+                    styles[name].paragraph_format.keep_with_next = True
+        heading_sizes = {1: 15, 2: 13.5, 3: 12}
         for lvl in range(1, 10):
             name = f"Heading {lvl}"
             if name in have:
-                _set_run_font(styles[name], bold=True)
+                _set_run_font(styles[name], latin="Arial", east="SimHei",
+                              size=heading_sizes.get(lvl, BODY_PT), bold=True,
+                              line_spacing=1.25, color_rgb=(0, 0, 0))
+                _set_first_line_indent(styles[name], zero=True)
+                styles[name].paragraph_format.keep_with_next = True
 
         _apply_three_line_table_style(styles["Table"])
 
         doc.save(str(dest))
 
 
-def _build_pptx_reference(dest: Path):
-    prs = Presentation()
-    prs.slide_width = Inches(13.333)
-    prs.slide_height = Inches(7.5)
-    prs.save(str(dest))
-
-
 def init_workspace():
-    output_dir = WORKSPACE_DIR / "output"
-    assets_dir = WORKSPACE_DIR / "assets"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    assets_dir.mkdir(parents=True, exist_ok=True)
-
     docx_ref = TEMPLATE_DIR / "nature_style.docx"
     _build_docx_reference(docx_ref)
     print(f"  [OK] {docx_ref}")
 
-    pptx_ref = TEMPLATE_DIR / "academic_style.pptx"
-    _build_pptx_reference(pptx_ref)
-    print(f"  [OK] {pptx_ref}")
-
-    print(f"\nWorkspace initialized:\n  Templates: {TEMPLATE_DIR}"
-          f"\n  Output:    {output_dir}\n  Assets:    {assets_dir}")
+    print(f"\nTemplates updated in: {TEMPLATE_DIR}")
 
 
 if __name__ == "__main__":

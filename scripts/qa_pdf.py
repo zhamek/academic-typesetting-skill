@@ -23,14 +23,17 @@ import fitz
 # 数学/图表库的默认字体混进正文，通常意味着某处静默回退
 MATH_FALLBACK = ("LatinModernMath", "DejaVu", "AsanaMath", "STIX")
 # 整篇用 Latin Modern 的文档（LuaTeX 默认）是另一种情况：先看声明的字体是否生效，
-# 全都缺席才提示，不能把"故意用 LM"当成错误。
-TEXT_FALLBACK = ("LMRoman", "Nimbus", "Liberation", "Bitstream", "FreeSerif", "TeXGyre")
+# 全都缺席才提示，不能把"故意用 LM"当成错误；但 LMSans/DengXian/Aptos/Calibri
+# 混入已声明宋体/黑体/TNR 的中文报告里，几乎必为漏设 \setsansfont 或 Word Theme 未清。
+TEXT_FALLBACK = ("LMRoman", "LMSans", "Nimbus", "Liberation", "Bitstream", "FreeSerif",
+                 "TeXGyre", "DengXian", "Aptos", "Calibri", "MicrosoftYaHei")
+UNEXPECTED_LEAKS = ("LMSans", "LMRoman", "DengXian", "Aptos", "Calibri", "MicrosoftYaHei")
 
 A4 = (595.28, 841.89)
 LETTER = (612.0, 792.0)
 
-CAPTION_PREFIX = re.compile(r"^\s*(表|图)\s*(\d{1,3})")
-CAPTION_PREFIX_EN = re.compile(r"^\s*(Table|Figure)\s*(\d{1,3})", re.I)
+CAPTION_PREFIX = re.compile(r"^\s*(表|图)\s*(\d{1,3}(?:[.\-]\d{1,3})?)(?!\d)")
+CAPTION_PREFIX_EN = re.compile(r"^\s*(Table|Figure)\s*(\d{1,3}(?:[.\-]\d{1,3})?)(?!\d)", re.I)
 
 
 class Report:
@@ -154,6 +157,15 @@ def main() -> int:
     elif declared:
         r.add("PASS", "字体族约定", "、".join(hits) + " 均生效")
 
+    leaks = sorted({
+        n for n in fonts
+        if any(k.lower() in n.lower() for k in UNEXPECTED_LEAKS)
+        and not any(fam.lower().replace(" ", "") in n.lower().replace(" ", "") for fam in declared)
+        and "math" not in n.lower()
+    })
+    r.add("PASS" if not leaks else "WARN", "无意外回退字体",
+          "干净" if not leaks else f"混入 {', '.join(leaks[:4])}（检查 \\setsansfont 或 Word *Theme）")
+
     # ---------- 版面 ----------
     blocks = collect_blocks(doc)
     if blocks:
@@ -194,26 +206,52 @@ def main() -> int:
           "全为矢量或 ≥300dpi" if not raster else f"偏低: {', '.join(raster[:4])}")
 
     # ---------- 编号连续性 ----------
-    seq = {"表": [], "图": []}
+    seq: dict[str, list[str]] = {"表": [], "图": []}
+    cap_blocks: list[tuple[int, float, float, str, str]] = []
     for pno, x0, y0, x1, y1, text, size in blocks:
         pat = CAPTION_PREFIX_EN if args.lang == "en" else CAPTION_PREFIX
         m = pat.match(text)
         if not m:
             continue
         kind = m.group(1)
-        centered = abs((x0 + x1) / 2 - w / 2) < 30
+        centered = abs((x0 + x1) / 2 - w / 2) < 35
         # 题注通常比正文小一号；正文里"表 1 汇总了……"这类句子字号等于正文、且以句号收尾，
         # 不能算题注，否则编号序列会出现重复。
         is_caption = (size <= body_size - 0.3) or (
             centered and len(text) < 55 and not any(p in text for p in "。，；：")
         )
         if is_caption:
-            seq.setdefault(kind if kind in seq else kind, []).append(int(m.group(2)))
+            num_str = m.group(2)
+            seq.setdefault(kind, []).append(num_str)
+            cap_blocks.append((pno, y0, y1, kind, text))
+
+    def _is_valid_seq(nums: list[str]) -> bool:
+        if all("-" not in s and "." not in s for s in nums):
+            return [int(s) for s in nums] == list(range(1, len(nums) + 1))
+        # 支持分节编号（如 1-1, 1-2, 2-1, 2-2），每节从 1 开始连续递增，且节号递增
+        cur_sec, cur_idx = None, 0
+        seen_secs: list[int] = []
+        for s in nums:
+            parts = re.split(r"[.\-]", s)
+            if len(parts) != 2:
+                return False
+            sec, idx = int(parts[0]), int(parts[1])
+            if sec != cur_sec:
+                if sec in seen_secs or (seen_secs and sec < seen_secs[-1]) or idx != 1:
+                    return False
+                seen_secs.append(sec)
+                cur_sec, cur_idx = sec, 1
+            else:
+                if idx != cur_idx + 1:
+                    return False
+                cur_idx = idx
+        return True
+
     bad = []
     for kind, nums in seq.items():
         if not nums:
             continue
-        if nums != list(range(1, len(nums) + 1)):
+        if not _is_valid_seq(nums):
             bad.append(f"{kind}: {nums}")
     r.add("PASS" if not bad else "WARN", "图表编号连续",
           "1..n" if not bad else "跳号/重号 " + "; ".join(bad))
@@ -224,22 +262,42 @@ def main() -> int:
     unref = []
     for kind, nums in seq.items():
         for n in sorted(set(nums)):
-            if len(re.findall(rf"{kind}\s*{n}(?!\d)", text_all)) <= 1:
+            if len(re.findall(rf"{kind}\s*{re.escape(n)}(?!\d)", text_all)) <= 1:
                 unref.append(f"{kind}{n}")
     r.add("PASS" if not unref else "WARN", "图表均在正文被引用",
           "全部引用过" if not unref else "只出现在题注里: " + ", ".join(unref[:6]))
 
-    # ---------- 孤儿标题：一页的最后一块内容是标题 ----------
+    # ---------- 孤儿标题 & 孤儿题注 ----------
     by_page: dict[int, list] = {}
     for b in blocks:
         by_page.setdefault(b[0], []).append(b)
     orphans = []
+    orphan_caps = []
     for pno, bs in by_page.items():
         last = max(bs, key=lambda b: b[4])
         if last[6] > body_size + 1.5 and len(last[5]) < 40:
             orphans.append(f"p{pno}「{last[5][:14]}」")
+        if any(c[0] == pno and c[1] == last[2] and c[3] in ("表", "Table") for c in cap_blocks):
+            orphan_caps.append(f"p{pno}页末表题「{last[5][:14]}」")
+        first = min(bs, key=lambda b: b[2])
+        if any(c[0] == pno and c[1] == first[2] and c[3] in ("图", "Figure") for c in cap_blocks):
+            page = doc[pno - 1]
+            top_edge = body_zone(h)[0]
+            has_fig_above = any(
+                rect.y1 <= first[2] + 4 and rect.y0 >= top_edge - 10
+                for img in page.get_images(full=True)
+                for rect in page.get_image_rects(img[0])
+            ) or any(
+                dr["rect"].y1 <= first[2] + 4 and dr["rect"].y0 >= top_edge - 10
+                and dr["rect"].height > 25 and dr["rect"].width > 40
+                for dr in page.get_drawings()
+            )
+            if not has_fig_above:
+                orphan_caps.append(f"p{pno}页首图题「{first[5][:14]}」")
     r.add("PASS" if not orphans else "WARN", "无孤儿标题",
           "正常" if not orphans else "标题落在页末: " + "; ".join(orphans))
+    r.add("PASS" if not orphan_caps else "WARN", "无孤儿题注",
+          "正常" if not orphan_caps else "图/表与题注跨页分离: " + "; ".join(orphan_caps))
 
     # ---------- 残留 ----------
     for token in ("??", "[@", "**", "undefined", "TODO", "待补"):

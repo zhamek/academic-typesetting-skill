@@ -13,6 +13,7 @@ typeset.yaml 示例见 templates/typeset.example.yaml。
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import time
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import yaml
 
+SKILL_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_pdf import body_zone, content_bottom  # noqa: E402
 
@@ -37,12 +39,48 @@ DEFAULTS = {
 }
 
 
+def resolve_skill_vars(value: str) -> str:
+    """将配置里的 <SKILL> 占位符展开为本 skill 根目录（POSIX 斜杠，兼容 pandoc/xelatex）。"""
+    return value.replace("<SKILL>", SKILL_DIR.as_posix())
+
+
 def load_config(path: Path) -> dict:
     cfg = dict(DEFAULTS)
     cfg.update(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
     for key in ("source", "output"):
         if not cfg.get(key):
             raise SystemExit(f"typeset.yaml 缺少 {key}")
+
+    for key in ("header", "csl", "bibliography", "source", "output"):
+        if isinstance(cfg.get(key), str):
+            cfg[key] = resolve_skill_vars(cfg[key])
+    for key in ("filters", "extra_args", "resource_path"):
+        val = cfg.get(key)
+        if isinstance(val, list):
+            cfg[key] = [resolve_skill_vars(str(x)) for x in val]
+        elif isinstance(val, str):
+            cfg[key] = resolve_skill_vars(val)
+
+    # 若未显式指定 header / csl，按输出格式自动回退到 skill 自带模板（写 none/false 可禁用）
+    out_suffix = Path(cfg["output"]).suffix.lower()
+    if out_suffix == ".pdf" and "header" not in cfg:
+        is_twocol = "twocolumn" in str(cfg.get("classoption", ""))
+        is_ctex = str(cfg.get("class", "")).startswith("ctex")
+        tpl_name = str(cfg.get("template", "")).lower()
+        if tpl_name == "course":
+            tpl = "header-course.tex"
+        elif is_twocol:
+            tpl = "header-paper.tex"
+        elif is_ctex:
+            tpl = "header-ctex.tex"
+        else:
+            tpl = "header-cn.tex"
+        cfg["header"] = (SKILL_DIR / "templates" / tpl).as_posix()
+    elif str(cfg.get("header", "")).lower() in ("none", "false", ""):
+        cfg["header"] = None
+
+    if cfg.get("citations") == "csl" and cfg.get("bibliography") and "csl" not in cfg:
+        cfg["csl"] = (SKILL_DIR / "templates" / "nature.csl").as_posix()
     return cfg
 
 
@@ -67,10 +105,22 @@ def pandoc_cmd(cfg: dict, base: Path) -> list[str]:
     if cfg.get("number_sections"):
         cmd.append("--number-sections")
     rp = cfg["resource_path"]
-    cmd.append("--resource-path=" + ";".join(rp if isinstance(rp, list) else [rp]))
+    cmd.append("--resource-path=" + os.pathsep.join(rp if isinstance(rp, list) else [rp]))
+    img_ext = cfg.get("image_ext")
+    if img_ext is True or str(img_ext).lower() == "auto":
+        img_ext = "pdf" if out.suffix.lower() == ".pdf" else "png"
+    if img_ext:
+        cmd.append(f"--default-image-extension={img_ext}")
     for f in cfg.get("filters") or []:
-        cmd.append(f"--filter={f}")
-    cmd += cfg.get("extra_args") or []
+        flag = "--lua-filter" if str(f).lower().endswith(".lua") else "--filter"
+        cmd.append(f"{flag}={f}")
+    extra = []
+    for arg in cfg.get("extra_args") or []:
+        s = str(arg)
+        if s.startswith("--filter=") and s.lower().endswith(".lua"):
+            s = "--lua-filter=" + s[len("--filter="):]
+        extra.append(s)
+    cmd += extra
     return cmd
 
 
@@ -80,7 +130,6 @@ def build_gbt(cfg: dict, base: Path) -> Path:
     latexmk 本可以串起这几步，但它在本机 Git Bash 下 spawn bibtex 返回 127，
     所以这里显式按顺序调，失败即停。
     """
-    skill = Path(__file__).resolve().parent.parent
     out_pdf = base / cfg["output"]
     # .tex 放在项目根目录而不是 output/：前导、wrapper、.bib 都是相对根的路径，
     # 在 output/ 里编译会找不到 \input 和参考文献库。
@@ -92,8 +141,9 @@ def build_gbt(cfg: dict, base: Path) -> Path:
            "-V", f"documentclass={cfg['class']}",
            "-V", f"fontsize={cfg['fontsize']}",
            "-V", f"papersize={cfg['papersize']}",
-           f"--include-in-header={skill / 'templates' / 'gbt-on.tex'}",
-           f"--include-in-header={cfg['header']}"]
+           f"--include-in-header={(SKILL_DIR / 'templates' / 'gbt-on.tex').as_posix()}"]
+    if cfg.get("header"):
+        cmd.append(f"--include-in-header={cfg['header']}")
     if cfg.get("classoption"):
         cmd += ["-V", f"classoption={cfg['classoption']}"]
     if cfg.get("geometry"):
@@ -102,8 +152,11 @@ def build_gbt(cfg: dict, base: Path) -> Path:
         cmd.append(f"--metadata=bibliography={cfg['bibliography']}")
     if cfg.get("number_sections"):
         cmd.append("--number-sections")
-    cmd.append("--resource-path=" + ";".join(
+    cmd.append("--resource-path=" + os.pathsep.join(
         cfg["resource_path"] if isinstance(cfg["resource_path"], list) else [cfg["resource_path"]]))
+    for f in cfg.get("filters") or []:
+        cmd.append(f"--filter={f}")
+    cmd += cfg.get("extra_args") or []
 
     print("$ " + " ".join(cmd))
     res = subprocess.run(cmd, cwd=str(base), capture_output=True, text=True,
@@ -199,6 +252,8 @@ def main() -> int:
     if cfg.get("citations") == "gbt":
         out = build_gbt(cfg, cfg_path.parent)
     else:
+        out_target = cfg_path.parent / cfg["output"]
+        out_target.parent.mkdir(parents=True, exist_ok=True)
         cmd = ["quarto", "render", str(cfg["source"]), "--to",
                "pdf" if str(cfg["output"]).lower().endswith(".pdf") else "docx"] \
             if cfg["engine"] == "quarto" else pandoc_cmd(cfg, cfg_path.parent)
@@ -210,9 +265,18 @@ def main() -> int:
             tail = (res.stderr or res.stdout or "")[-2000:]
             print("构建失败：\n" + tail)
             return res.returncode
-        out = cfg_path.parent / cfg["output"]
+        out = out_target
     if out.suffix.lower() == ".pdf":
         report_pages(out)
+    elif out.suffix.lower() == ".docx":
+        fixer = SKILL_DIR / "templates" / "fix_docx_tables.py"
+        if fixer.exists():
+            subprocess.run([sys.executable, str(fixer), str(out)], check=False)
+        if cfg.get("docx_polish"):
+            polisher = Path(__file__).parent / "polish_docx.py"
+            if polisher.exists():
+                subprocess.run([sys.executable, str(polisher), str(out),
+                                "--in-place", "--config", str(cfg_path)], check=True)
     print(f"\n输出 → {out}")
 
     if args.qa:

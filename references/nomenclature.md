@@ -40,7 +40,7 @@ ATGCGATGCC\allowbreak GATGCATCGA\allowbreak TCGAT
 
 ## 3 化学式与量纲
 
-- 化学式：`$\ce{Ca(NO3)2.4H2O}$`（PDF 走 mhchem；DOCX/PPTX 靠 lua 过滤器转 Unicode）。
+- 化学式：`$\ce{Ca(NO3)2.4H2O}$`（PDF 走 mhchem；DOCX 靠 lua 过滤器转 Unicode）。
 - 量：`\qty{1.5}{\milli\mole\per\litre}`；不确定单位宏时用字面量 `\qty{1.5}{mmol/L}` 最稳。
 - 单位正体、数值与单位之间留空：`135 g/L`，不写 `135g/L`。
 - 浓度不要用 `M`：写 `mol/L` 或 `mmol/L`，避免与摩尔质量混淆。

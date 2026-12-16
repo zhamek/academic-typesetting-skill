@@ -8,7 +8,7 @@ PDF 那边有 qa_pdf.py，Word 这边一直没人管——`fix_docx_tables.py` �
     python qa_docx.py output/report.docx
     python qa_docx.py output/report.docx --lang zh --strict
 
-检查项见 references/non-latex.md §6 与 qa-gate.md。
+检查项见 references/non-latex.md §5 与 qa-gate.md。
 """
 from __future__ import annotations
 
@@ -117,7 +117,7 @@ def main() -> int:
     r.add("PASS" if has_page else "WARN", "页脚页码",
           "PAGE 域已设置" if has_page else "页脚没有 PAGE 域（导出后每页页码相同）")
 
-    # ---------- 字体 ----------
+    # ---------- 字体与 Theme 残留 ----------
     normal = doc.styles["Normal"]
     latin = normal.font.name or ""
     east = None
@@ -128,26 +128,100 @@ def main() -> int:
     r.add("PASS" if latin and east else "WARN", "正文中英文字体分设",
           f"西文 {latin or '未设'} / 中文 {east or '未设'}")
 
-    # ---------- 三线表 ----------
+    normal_ppr = normal.element.find(qn("w:pPr"))
+    normal_ind = normal_ppr.find(qn("w:ind")) if normal_ppr is not None else None
+    normal_flc = int(normal_ind.get(qn("w:firstLineChars")) or 0) if normal_ind is not None else 0
+
+    style_map = {s.name: s for s in doc.styles}
+    theme_leaks = []
+    heading_indents = []
+    for sname in ("Normal", "Body Text", "Heading 1", "Heading 2", "Heading 3",
+                  "Caption", "Table Caption", "Image Caption"):
+        st = style_map.get(sname)
+        if st is None:
+            continue
+        rpr = st.element.find(qn("w:rPr"))
+        rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
+        if rf is not None:
+            for attr in ("asciiTheme", "hAnsiTheme", "eastAsiaTheme", "cstheme"):
+                if rf.get(qn(f"w:{attr}")):
+                    theme_leaks.append(f"{sname}.{attr}")
+                    break
+        if sname.startswith("Heading"):
+            ppr = st.element.find(qn("w:pPr"))
+            ind = ppr.find(qn("w:ind")) if ppr is not None else None
+            if ind is not None:
+                fl = int(ind.get(qn("w:firstLine")) or 0)
+                flc_raw = ind.get(qn("w:firstLineChars"))
+                flc = int(flc_raw) if flc_raw is not None else normal_flc
+                if fl > 0 or flc > 0:
+                    heading_indents.append(sname)
+            elif normal_flc > 0:
+                heading_indents.append(sname)
+    r.add("PASS" if not theme_leaks else "WARN", "样式无 *Theme 覆写",
+          "干净" if not theme_leaks else f"残留 {', '.join(theme_leaks[:4])}（Word 会退回 Aptos/等线）")
+    r.add("PASS" if not heading_indents else "WARN", "标题无首行缩进",
+          "顶格左对齐" if not heading_indents else f"误继承缩进: {', '.join(heading_indents)}")
+
+    bad_run_fonts = set()
+    for p in paras:
+        for run in p.runs:
+            rpr = run._element.find(qn("w:rPr"))
+            rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
+            vals = [run.font.name or ""]
+            if rf is not None:
+                vals += [rf.get(qn(f"w:{a}")) or "" for a in ("ascii", "eastAsia", "hAnsi")]
+            for v in vals:
+                if any(b in v.lower() for b in ("dengxian", "aptos", "calibri")):
+                    bad_run_fonts.add(v)
+    r.add("PASS" if not bad_run_fonts else "WARN", "正文无意外回退字体",
+          "干净" if not bad_run_fonts else f"混入: {', '.join(sorted(bad_run_fonts)[:4])}")
+
+    # ---------- 三线表与行属性 ----------
     ugly = []
+    split_risks = []
     for i, t in enumerate(doc.tables, 1):
         b = table_borders(t)
-        if not b:
-            continue
-        for key in ("left", "right", "insideV"):
-            val = b.get(key, "nil")
-            if val not in ("nil", "none", "0"):
-                ugly.append(f"表{i} {key}={val}")
+        if b:
+            for key in ("left", "right", "insideV"):
+                val = b.get(key, "nil")
+                if val not in ("nil", "none", "0"):
+                    ugly.append(f"表{i} {key}={val}")
+        # 仅检查真正的数据表（跳过无边框封面信息表或 1x1 包装表）
+        is_borderless_layout = bool(b) and b.get("top", "none") in ("none", "nil", "0") and len(t.columns) == 2
+        if len(t.rows) > 1 and len(t.columns) >= 2 and not is_borderless_layout:
+            no_cant = any(
+                (row._tr.find(qn("w:trPr")) is None)
+                or (row._tr.find(qn("w:trPr")).find(qn("w:cantSplit")) is None)
+                for row in t.rows
+            )
+            r0_pr = t.rows[0]._tr.find(qn("w:trPr"))
+            no_hdr = r0_pr is None or r0_pr.find(qn("w:tblHeader")) is None
+            if no_cant or (no_hdr and len(t.rows) > 3):
+                split_risks.append(f"表{i}")
     r.add("PASS" if not ugly else "WARN", "表格无竖线",
           "无竖线" if not ugly else "仍有: " + ", ".join(ugly[:4]))
+    r.add("PASS" if not split_risks else "WARN", "表格防跨页断行",
+          "cantSplit/tblHeader 齐全" if not split_risks else f"未设完整: {', '.join(split_risks[:4])}")
 
-    # ---------- 题注 ----------
-    caption_paras = [p for p in paras if "caption" in p.style.name.lower() or "题注" in p.style.name]
-    n_float = len(doc.tables) + len(doc.inline_shapes)
+    # ---------- 题注与图文防分离 ----------
+    caption_paras = [p for p in paras if "caption" in p.style.name.lower() or "题注" in p.style.name
+                     or re.match(r"^(?:图|表)\s*\d+(?:[.\-]\d+)?(?:\s|　)", p.text.strip())]
+    n_float = len(doc.inline_shapes)
     if n_float and not caption_paras:
-        r.add("WARN", "题注样式", f"{n_float} 个图表但没有题注段落")
+        r.add("WARN", "题注样式", f"{n_float} 张图但没有题注段落")
     else:
         r.add("PASS", "题注样式", f"{len(caption_paras)} 条题注")
+
+    loose_figs = 0
+    for idx, p in enumerate(paras[:-1]):
+        if p._p.findall(".//" + qn("w:drawing")):
+            nxt = paras[idx + 1].text.strip()
+            if re.match(r"^(?:图|Figure)\s*\d+", nxt, re.I) or "caption" in paras[idx + 1].style.name.lower():
+                if not p.paragraph_format.keep_with_next:
+                    loose_figs += 1
+    r.add("PASS" if loose_figs == 0 else "WARN", "图与图题防跨页分离",
+          "已设 keep_with_next" if loose_figs == 0 else f"{loose_figs} 张图未与图题绑定（图题可能掉到下一页）")
 
     # ---------- 图片 ----------
     low = []

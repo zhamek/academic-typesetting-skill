@@ -1,5 +1,5 @@
 # typeset.yaml —— build.py 的配置模板
-# 路径一律相对于本文件所在目录。
+# 路径一律相对于本文件所在目录；<SKILL> 会由 build.py 自动展开为本 skill 根目录，无需手动替换。
 
 # ---- 单栏课程报告 ----
 source: src/report.md
@@ -9,7 +9,7 @@ class: article            # 纯中文可用 ctexart
 fontsize: 11pt
 papersize: a4
 geometry: top=2.2cm,bottom=2.2cm,left=2.5cm,right=2.5cm
-header: <SKILL>/templates/header-cn.tex     # 换成实际的 skill 路径
+header: <SKILL>/templates/header-cn.tex     # 省略则由 build.py 自动按单/双栏匹配；填 none 禁用
 bibliography: references.bib
 csl: <SKILL>/templates/nature.csl
 number_sections: true
@@ -32,5 +32,10 @@ fonts: SimSun,SimHei,TimesNewRoman      # 交给 qa_pdf.py 的 --fonts；用思�
 
 # ---- 出 Word（不需要 pdf-engine 与 geometry）----
 # output: output/report.docx
+# image_ext: auto           # 同源 Markdown 省略图后缀时，PDF 自动取 .pdf，DOCX 自动取 .png
 # extra_args: ["--reference-doc=<SKILL>/templates/nature_style.docx",
-#              "--filter=<SKILL>/filters/latex-macros-to-unicode.lua"]
+#              "--lua-filter=<SKILL>/filters/latex-macros-to-unicode.lua"]
+# docx_polish:              # 交给 scripts/polish_docx.py 自动生成封面、清 *Theme、防图题分离与自适应三线表
+#   body_pt: 12
+#   header_left: "课程报告"
+#   header_right: "姓名 学号"

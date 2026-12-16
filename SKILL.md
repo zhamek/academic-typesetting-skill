@@ -1,6 +1,6 @@
 ---
 name: academic-typesetting
-description: 学术文档的排版与交付引擎——单一 Markdown 源出 PDF/DOCX/PPTX，管字体字号、三线表、图表题注、浮动体位置、CJK 断行与参考文献样式，并用脚本量测交付质量。触发：排版/论文/报告/幻灯片/三线表/PDF/DOCX/PPTX/学位论文/课程报告/中文排版/quarto。
+description: 学术文档的排版与交付引擎——单一 Markdown 源出 PDF/DOCX，管字体字号、三线表、图表题注、浮动体位置、CJK 断行与参考文献样式，并用脚本量测交付质量。触发：排版/论文/报告/三线表/PDF/DOCX/学位论文/课程报告/中文排版/quarto。
 ---
 
 # 学术排版引擎
@@ -15,7 +15,8 @@ description: 学术文档的排版与交付引擎——单一 Markdown 源出 PD
 | 英文润色、句式、投稿前自审 | nature-polishing |
 | 数据图怎么画（柱状/热图/森林图/面板） | nature-figure |
 | 黑白矢量示意图、位点图 | figkit-bw-figure |
-| **已有内容排成可交付的 PDF/DOCX/PPTX** | **本 skill** |
+| 论文转汇报幻灯片（PPTX） | nature-paper2ppt |
+| **已有内容排成可交付的 PDF/DOCX** | **本 skill** |
 
 同时被触发时不重复劳动：让 nature-* 出文字，本 skill 只负责落地成文件。
 
@@ -32,26 +33,28 @@ description: 学术文档的排版与交付引擎——单一 Markdown 源出 PD
 
 | 场景 | 用什么 | 理由 |
 | --- | --- | --- |
-| 沙箱允许 spawn、需要交叉引用 + 多格式 | **Quarto** | `@fig-`/`@tbl-` 原生编号；一份源出 pdf/docx/pptx |
+| 沙箱允许 spawn、需要交叉引用 + 多格式 | **Quarto** | `@fig-`/`@tbl-` 原生编号；一份源出 pdf/docx |
 | 沙箱禁止 spawn `cmd.exe`、只要 PDF | **pandoc + xelatex** | 已实测可用；编号改 `\label`/`\ref`，其余能力等价 |
-| 纯中文课程报告 / 学位论文 | **ctexart / ctexbook** | 自带 `\zihao` 字号、CJK 断行、中文图表名，省掉手工 xeCJK |
-| 中英混排、期刊风格 | `article` / `extarticle` + 自带 `templates/header-cn.tex` | 控制力最强 |
+| 纯中文课程报告 / 学位论文 | **ctexart / ctexbook** | 自带 `\zihao` 字号、CJK 断行、中文图表名；配 `templates/header-ctex.tex` |
+| 中文高校课程论文 / 实习报告（12pt 小四） | `article` + `templates/header-course.tex` | 15/13.5/12pt 标题梯度、锁定 `\setsansfont{Arial}`、1.35 行距对齐 Word 1.5 倍 |
+| 中英混排、期刊风格 | `article` + 自带 `templates/header-cn.tex` | 控制力最强 |
 
 **字号陷阱（实测）：** `extarticle` 只认 8/9/10/11/12/14/17/20pt。写 `fontsize: 10.5pt` 会被静默忽略并退回 10pt——日志里只有一行 `Unused global option(s)`。要精确五号（10.5pt）用 ctex 的 `\zihao{5}`；否则用 article 11pt（≈ 小四偏小）并接受它不是五号。
 
 ## 3 工作循环
 
-下文用 `$S` 指代本 skill 目录（`~/.claude/skills/academic-typesetting`），因为脚本不在项目里。
+下文用 `$S` 指代本 skill 目录（`C:\Users\35606\.gemini\config\plugins\claude-migrated\skills\academic-typesetting`），因为脚本不在项目里。
+在 PowerShell 中可先设 `$S = "C:\Users\35606\.gemini\config\plugins\claude-migrated\skills\academic-typesetting"`；`typeset.yaml` 里的 `<SKILL>` 占位符会由 `build.py` 自动展开，无需手动替换。
 
-```bash
+```powershell
 # ⓪ 编译前预检：字体缺字、工具是否可得（能把"标点被吞"挡在编译前）
 python "$S/scripts/preflight.py" src/report.md --fonts "SimSun,SimHei,Times New Roman"
 
 # ① 一次配置，之后一条命令（typeset.yaml 见 templates/typeset.example.yaml）
-python "$S/scripts/build.py" --config typeset.yaml --preflight   # 出文件 + 每页填充率
+python "$S/scripts/build.py" --config typeset.yaml --preflight   # 出文件 + 每页填充率（DOCX 自动清五条线）
 
 #    源文件还是管道表时，先换列宽（pandoc 默认四列等宽，中文会被拉散）
-python "$S/scripts/md_tables_to_latex.py" src/report.md \
+python "$S/scripts/md_tables_to_latex.py" src/report.md `
     --widths 2.2,4.45,4.45,3.95 --floats H,t,H,t --write
 
 # ② 联系表：全部页面拼一张，一眼看留白、掉页、浮动体漂移
@@ -78,14 +81,14 @@ python "$S/scripts/qa_docx.py" output/report.docx
 | `references/cjk-typography.md` | 定字号、缩进、标点、图表题注、三线表线宽、参考文献体系 |
 | `references/nomenclature.md` | 基因/蛋白正斜体、物种名、序列分组、HGVS、化学式与单位 |
 | `references/latex-pdf.md` | PDF 路径：文档类、几何、浮动体、表格列宽、原始 LaTeX 块的坑 |
-| `references/non-latex.md` | 出 DOCX/PPTX：lua 过滤器、参考模板、三线表修正 |
+| `references/non-latex.md` | 出 DOCX：lua 过滤器、参考模板、三线表修正 |
 | `references/figures.md` | 插图：矢量、按印刷宽度作图、图内字体、matplotlib 陷阱 |
 | `references/report-style-branches.md` | 课程/期刊/政策/技术/基金/公文分支；默认 A；先选分支再排版 |
 | `references/qa-gate.md` | 每次交付前；以及版面出问题时的诊断顺序 |
 
-同时在 `templates/`：`header-cn.tex`（单栏中文前导）、`header-paper.tex`（双栏论文版式）、
-`typeset.example.yaml`（构建配置模板）、`nature.csl`、DOCX/PPTX 参考模板、`setup_templates.py`、
-`fix_docx_tables.py`；在 `filters/`：`latex-macros-to-unicode.lua`。
+同时在 `templates/`：`header-cn.tex`（单栏中文前导）、`header-course.tex`（课程论文/实习报告小四 12pt 前导）、`header-ctex.tex`（`ctexart` 五号正文前导）、`header-paper.tex`（双栏论文版式）、
+`typeset.example.yaml`（构建配置模板）、`nature.csl`、DOCX 参考模板、`setup_templates.py`、
+`fix_docx_tables.py`；在 `scripts/` 新增 `polish_docx.py`（Word 封面、*Theme 清除、图片防跨页与自适应三线表）；在 `filters/`：`latex-macros-to-unicode.lua`。
 
 ## 5 常见故障速查
 
@@ -99,6 +102,10 @@ python "$S/scripts/qa_docx.py" output/report.docx
 | 图里出现无衬线数字/符号 | matplotlib 的 mathtext 回退到 DejaVu | 图内别写 `$...$`（写"二氧化碳"、`g / L`）；或设 `mathtext.fontset=custom` |
 | 参考文献页码变成 `123～130 (2024 年)` | citeproc 走了中文 locale | 用 `templates/nature.csl`，它带 `<locale zh-CN>` 覆盖块，别拿官方文件覆盖 |
 | 题注里"表1"与题名之间的空隙不统一 | 该空隙是 `\labelsep`，不是手打空格 | `\captionsetup{labelsep=quad}` |
+| PDF 标题编号出现圆润窄数字（`LMSans10-Bold`） | 手写前导漏了 `\setsansfont{Arial}`，`\sffamily` 退回 Latin Modern Sans | 显式加 `\setsansfont{Arial}` 并用 `templates/header-course.tex` / `header-cn.tex` |
+| Word 标题变成等线 Light / Aptos、或向右缩进 2 字符 | Pandoc `reference.docx` 残留 `w:*Theme` 属性；`Normal` 设了 `firstLineChars="200"` 被 Heading 继承 | 跑 `polish_docx.py`（或 `build.py` 开 `docx_polish: true`）清 `*Theme` 并显式设 `firstLineChars="0"` |
+| Word 里图留在上一页、图题掉到下一页顶 | 只给表题设了 `keep_with_next`，图片段落未设 `keep_with_next` | 图片段落必须 `keep_with_next = True`（`polish_docx.py` 自动处理） |
+| 同一份源既要 PDF 矢量图又要 Word 300+ dpi 位图 | Word 不支持直接嵌 `.pdf` 矢量图 | Markdown 里图片省掉扩展名，`typeset.yaml` 设 `image_ext: auto`（PDF 用 `.pdf`，DOCX 用 `.png`） |
 
 ## 6 交付版面基线（中文课程报告 / 综述）
 

@@ -68,16 +68,47 @@ def _set_borderless(table):
         tbl_pr.append(borders)
 
 
+def _ensure_tr_pr_flag(row, tag_name):
+    """在 <w:trPr> 中幂等地添加标志位（如 w:cantSplit、w:tblHeader）。"""
+    tr = row._tr
+    tr_pr = tr.find(qn("w:trPr"))
+    if tr_pr is None:
+        tr_pr = OxmlElement("w:trPr")
+        tr.insert(0, tr_pr)
+    if tr_pr.find(qn(tag_name)) is None:
+        tr_pr.append(OxmlElement(tag_name))
+
+
+def _polish_data_table(table):
+    """防止单行跨页腰斩（cantSplit），并为多行表设置跨页重复表头（tblHeader）。"""
+    rows = table.rows
+    if not rows:
+        return False
+    for row in rows:
+        _ensure_tr_pr_flag(row, "w:cantSplit")
+    if len(rows) > 1:
+        _ensure_tr_pr_flag(rows[0], "w:tblHeader")
+    return True
+
+
 def fix(path):
     doc = Document(str(path))
-    fixed = 0
+    stripped = 0
+    polished = 0
     for table in doc.tables:          # top-level tables only
         if _has_nested_table(table._tbl):
             _set_borderless(table)
-            fixed += 1
-    if fixed:
+            stripped += 1
+            for nested in table._tbl.findall(".//" + qn("w:tbl")):
+                from docx.table import Table
+                if _polish_data_table(Table(nested, table._parent)):
+                    polished += 1
+        else:
+            if _polish_data_table(table):
+                polished += 1
+    if stripped or polished:
         doc.save(str(path))
-    return fixed
+    return stripped
 
 
 if __name__ == "__main__":

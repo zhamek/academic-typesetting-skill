@@ -18,12 +18,17 @@
 
 % ---- 字体：正文 Times + 宋体，标题黑体，等宽 Consolas ----
 \usepackage{xeCJK}
-\setCJKmainfont[AutoFakeBold=2.2]{SimSun}
-\setCJKsansfont[AutoFakeBold=2.2]{SimHei}
+\xeCJKsetup{PunctStyle=quanjiao,AllowBreakBetweenPuncts=true}
+\setCJKmainfont[AutoFakeBold=1.8]{SimSun}
+\setCJKsansfont[AutoFakeBold=1.8]{SimHei}
 \setCJKmonofont{SimSun}
 \setmainfont{Times New Roman}
 \setsansfont{Arial}
 \setmonofont{Consolas}
+\IfFileExists{unicode-math.sty}{\usepackage{unicode-math}\IfFontExistsTF{texgyretermes-math.otf}{\setmathfont{texgyretermes-math.otf}}{}}{}
+\makeatletter
+\@ifpackageloaded{microtype}{\microtypesetup{protrusion=true,expansion=false}}{\IfFileExists{microtype.sty}{\usepackage[protrusion=true,expansion=false]{microtype}}{}}
+\makeatother
 
 % ---- 段落：中文习惯——首行缩进 2 字符、段间距 0 ----
 \linespread{1.17}              % ≈1.4× 字高；正文 11pt → 基线距 15.7pt
@@ -61,6 +66,9 @@
 \usepackage{booktabs}
 \usepackage{tabularx}
 \usepackage{array}
+\IfFileExists{threeparttable.sty}{\usepackage{threeparttable}}{}
+\IfFileExists{siunitx.sty}{\usepackage{siunitx}}{}
+\IfFileExists{mhchem.sty}{\usepackage{mhchem}}{}
 \setlength{\heavyrulewidth}{1.5pt}
 \setlength{\lightrulewidth}{0.75pt}
 \setlength{\cmidrulewidth}{0.5pt}

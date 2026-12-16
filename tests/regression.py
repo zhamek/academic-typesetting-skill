@@ -20,9 +20,30 @@ import argparse
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-QA = Path(__file__).resolve().parent.parent / "scripts" / "qa_pdf.py"
+SKILL_DIR = Path(__file__).resolve().parent.parent
+QA = SKILL_DIR / "scripts" / "qa_pdf.py"
+QA_DOCX = SKILL_DIR / "scripts" / "qa_docx.py"
+BUILD = SKILL_DIR / "scripts" / "build.py"
+
+E2E_MD = """---
+title: "学术排版端到端回归测试"
+author: "测试脚本"
+---
+
+# 引言
+
+本研究测试中文正文与西文数字混排，浓度为 135 g/L，反应气体为 $\\ce{CO2}$，参数关系为 $\\alpha + \\beta = 1.5$。
+
+# 实验参数
+
+| 参数 | 数值 | 单位 |
+| --- | --- | --- |
+| 温度 | 37.0 | °C |
+| 转速 | 200 | rpm |
+"""
 
 CASES = {
     "good": dict(expect_fail=0, expect_warn=0,
@@ -63,11 +84,48 @@ def check(name: str, pdf: Path, fonts: str | None) -> bool:
     return ok
 
 
+def run_e2e() -> bool:
+    """内置最小端到端测试：Markdown → PDF / DOCX → qa_pdf / qa_docx。"""
+    ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "sample.md"
+        src.write_text(E2E_MD, encoding="utf-8")
+
+        cases = [
+            ("e2e-pdf", "out.pdf", [sys.executable, str(QA), str(root / "out.pdf"), "--lang", "zh"],
+             "source: sample.md\noutput: out.pdf\nclass: article\n"),
+            ("e2e-docx", "out.docx", [sys.executable, str(QA_DOCX), str(root / "out.docx"), "--lang", "zh"],
+             ("source: sample.md\noutput: out.docx\n"
+              "extra_args: [\"--reference-doc=<SKILL>/templates/nature_style.docx\", "
+              "\"--lua-filter=<SKILL>/filters/latex-macros-to-unicode.lua\"]\n")),
+        ]
+        for name, out_name, qa_cmd, yaml_text in cases:
+            cfg = root / f"{name}.yaml"
+            cfg.write_text(yaml_text, encoding="utf-8")
+            b = subprocess.run([sys.executable, str(BUILD), "--config", str(cfg)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if b.returncode != 0 or not (root / out_name).exists():
+                print(f"[FAIL] {name} 构建失败:\n{b.stdout}\n{b.stderr}")
+                ok = False
+                continue
+            q = subprocess.run(qa_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            fails = len(re.findall(r"^\[FAIL\]", q.stdout, flags=re.M))
+            warns = len(re.findall(r"^\[WARN\]", q.stdout, flags=re.M))
+            passed = q.returncode == 0 and fails == 0
+            print(f"[{'PASS' if passed else 'FAIL'}] {name:<9} FAIL={fails} WARN={warns}")
+            if not passed:
+                print(q.stdout.rstrip())
+            ok &= passed
+    return ok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     for name in CASES:
         ap.add_argument(f"--{name}", default=None)
     ap.add_argument("--fonts-good", default=None, help="good 件的字体族，默认用脚本默认值")
+    ap.add_argument("--e2e", action="store_true", help="运行内置最小 PDF + DOCX 端到端测试")
     args = ap.parse_args()
 
     ran = 0
@@ -80,7 +138,11 @@ def main() -> int:
         ran += 1
         ok &= check(name, Path(p), args.fonts_good if name == "good" else None)
 
-    print(f"\n{ran}/{len(CASES)} 个 case 已跑")
+    if args.e2e:
+        ran += 1
+        ok &= run_e2e()
+
+    print(f"\n{ran} 个/组 case 已跑")
     return 0 if ok else 1
 
 
