@@ -315,7 +315,7 @@ def main() -> int:
           "正常" if not orphan_caps else "图/表与题注跨页分离: " + "; ".join(orphan_caps))
 
     # ---------- 残留 ----------
-    for token in ("??", "[@", "**", "undefined", "TODO", "待补"):
+    for token in ("??", "[?", "[@", "**", "undefined", "TODO", "待补"):
         r.add("PASS" if token not in text_all else "FAIL", f"无残留 {token!r}")
 
     # ---------- 元数据 ----------
@@ -329,13 +329,14 @@ def main() -> int:
         log = Path(args.log).read_text(encoding="utf-8", errors="replace")
         over = len(re.findall(r"Overfull \\hbox", log))
         flo = len(re.findall(r"Float too large", log))
-        und = len(re.findall(r"Reference .* undefined", log))
+        und_ref = len(re.findall(r"Reference .* undefined", log))
+        und_cit = len(re.findall(r"Citation .* undefined", log))
         r.add("PASS" if over == 0 else "WARN", "日志 Overfull",
               "无" if over == 0 else f"{over} 处（列宽/图宽/长英文串）")
         if flo:
             r.add("WARN", "浮动体超页高", f"{flo} 处")
-        if und:
-            r.add("FAIL", "未解析引用", f"{und} 处（补编一轮）")
+        if und_ref or und_cit:
+            r.add("FAIL", "未解析引用", f"Reference {und_ref} 处 · Citation {und_cit} 处")
 
     print(f"\nFAIL {r.failed} · WARN {r.warned} · 共 {len(r.items)} 项")
     if r.failed or (args.strict and r.warned):

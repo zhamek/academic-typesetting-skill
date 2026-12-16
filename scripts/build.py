@@ -196,14 +196,18 @@ def build_gbt(cfg: dict, base: Path) -> tuple[Path, Path, Path]:
         f"--include-in-header={(SKILL_DIR / 'templates' / 'gbt-on.tex').as_posix()}",
     ]
     if cfg.get("header"):
-        cmd.append(f"--include-in-header={cfg['header']}")
+        cmd.append(f"--include-in-header={_resolve_rel(cfg['header'], base)}")
     if cfg.get("classoption"):
         cmd += ["-V", f"classoption={cfg['classoption']}"]
     if cfg.get("geometry"):
         cmd += ["-V", f"geometry:{cfg['geometry']}"]
     if cfg.get("bibliography"):
-        bib_abs = _resolve_rel(cfg["bibliography"], base)
-        cmd.append(f"--metadata=bibliography={bib_abs}")
+        bib_src = Path(_resolve_rel(cfg["bibliography"], base))
+        if not bib_src.exists():
+            raise SystemExit(f"找不到参考文献文件: {bib_src}")
+        bib_local = tmp_dir / "references.bib"
+        shutil.copy2(bib_src, bib_local)
+        cmd.append(f"--metadata=bibliography={bib_local.name}")
     cmd += common_pandoc_args(cfg, ".pdf", base=base)
 
     print("$ " + " ".join(cmd))
@@ -213,9 +217,12 @@ def build_gbt(cfg: dict, base: Path) -> tuple[Path, Path, Path]:
         print("pandoc 失败：\n" + (res.stderr or "")[-1500:])
         raise SystemExit(res.returncode)
 
-    # 让 xelatex 也能找到相对项目根目录的插图
+    # 让 xelatex / bibtex 也能找到 .build_tmp/ 与项目根目录下的插图、.bib、.bst 资源
     tex_env = dict(os.environ)
-    tex_env["TEXINPUTS"] = f"{tmp_dir}{os.pathsep}{base.resolve()}{os.pathsep}" + tex_env.get("TEXINPUTS", "")
+    search_prefix = f"{tmp_dir}{os.pathsep}{base.resolve()}{os.pathsep}"
+    tex_env["TEXINPUTS"] = search_prefix + tex_env.get("TEXINPUTS", "")
+    tex_env["BIBINPUTS"] = search_prefix + tex_env.get("BIBINPUTS", "")
+    tex_env["BSTINPUTS"] = search_prefix + tex_env.get("BSTINPUTS", "")
 
     for step in (["xelatex", "-interaction=nonstopmode", tex.name],
                  ["bibtex", tex.stem],
@@ -236,10 +243,10 @@ def build_gbt(cfg: dict, base: Path) -> tuple[Path, Path, Path]:
                 time.sleep(0.4)
                 last = subprocess.run(step, cwd=str(tmp_dir), env=tex_env, capture_output=True,
                                       text=True, encoding="utf-8", errors="replace")
-            if not bbl.exists() or bbl.stat().st_size == 0:
-                print("bibtex 连试 30 次都没有产出 .bbl：")
+            if last.returncode >= 2 or not bbl.exists() or bbl.stat().st_size == 0:
+                print(f"bibtex 失败 (rc={last.returncode})：")
                 print((last.stdout or "") + (last.stderr or ""))
-                raise SystemExit(1)
+                raise SystemExit(last.returncode or 1)
 
     produced = tmp_dir / (tex.stem + ".pdf")
     out_pdf.parent.mkdir(parents=True, exist_ok=True)

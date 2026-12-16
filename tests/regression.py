@@ -132,6 +132,18 @@ def run_e2e() -> bool:
             fails = len(re.findall(r"^\[FAIL\]", b.stdout, flags=re.M))
             warns = len(re.findall(r"^\[WARN\]", b.stdout, flags=re.M))
             passed = fails == 0
+            if passed and name == "e2e-gbt-pdf":
+                import fitz
+                with fitz.open(root / out_name) as doc:
+                    raw_text = "\n".join(p.get_text() for p in doc)
+                norm_text = re.sub(r"\s+", " ", raw_text)
+                has_qmark = "[?" in raw_text
+                has_author = "ZHANG" in norm_text.upper()
+                has_title = "Regression test reference for academic typesetting" in norm_text
+                if has_qmark or not has_author or not has_title:
+                    print(f"[FAIL] {name:<15} 参考文献断言失败 "
+                          f"(has_qmark={has_qmark}, has_author={has_author}, has_title={has_title})")
+                    passed = False
             print(f"[{'PASS' if passed else 'FAIL'}] {name:<15} FAIL={fails} WARN={warns}")
             if not passed:
                 print(b.stdout.rstrip())
