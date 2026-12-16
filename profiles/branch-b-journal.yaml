@@ -1,0 +1,18 @@
+# Branch B: 英文期刊投稿（Nature / Science / Cell 等初始投稿稿）
+profile: branch-b-journal
+branch: B
+description: 英文期刊投稿单栏双倍行距稿件
+engine: pandoc
+class: article
+fontsize: 11pt
+papersize: a4
+geometry: top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm
+header: <SKILL>/templates/header-cn.tex
+citations: csl
+csl: <SKILL>/templates/nature.csl
+number_sections: true
+image_ext: auto
+lang: en
+fonts: Times New Roman,Arial
+qa_margin_cm: 2.0
+qa_exempt_pages: []

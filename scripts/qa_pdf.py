@@ -107,6 +107,8 @@ def main() -> int:
     ap.add_argument("--log", default=None, help="xelatex/pandoc 日志，用于统计 Overfull")
     ap.add_argument("--max-pages", type=int, default=None)
     ap.add_argument("--fill", type=float, default=0.85, help="非末页版心填充率下限")
+    ap.add_argument("--margin-cm", type=float, default=1.5, help="页边距最小阈值（cm），可由 profile 指定")
+    ap.add_argument("--exempt-pages", default="", help="豁免页填充率与孤儿标题的页码（如 '1,2' 或 'auto'）")
     ap.add_argument("--strict", action="store_true", help="WARN 也返回非零")
     args = ap.parse_args()
 
@@ -174,22 +176,35 @@ def main() -> int:
     else:
         body_size = 0
 
+    exempt: set[int] = set()
+    for tok in (args.exempt_pages or "").split(","):
+        tok = tok.strip().lower()
+        if tok.isdigit():
+            exempt.add(int(tok))
+        elif tok == "auto":
+            for pno in range(1, min(doc.page_count, 4) + 1):
+                txt = doc[pno - 1].get_text().strip()
+                if pno == 1 and len(txt) < 400:
+                    exempt.add(pno)
+                elif re.match(r"^(目录|目\s+录|Contents)\b", txt):
+                    exempt.add(pno)
+
     bottoms = {p: content_bottom(doc, p) for p in range(1, doc.page_count + 1)}
     top_edge = body_zone(h)[0]
-    full = max((b for p, b in bottoms.items() if p != doc.page_count), default=top_edge)
+    full = max((b for p, b in bottoms.items() if p != doc.page_count and p not in exempt), default=top_edge)
     short = []
     for p, b in bottoms.items():
-        if p == doc.page_count:
+        if p == doc.page_count or p in exempt:
             continue
         ratio = (b - top_edge) / max(full - top_edge, 1)
         if ratio < args.fill:
             short.append(f"p{p} {ratio:.0%}")
     r.add("PASS" if not short else "WARN", f"页填充率 ≥{args.fill:.0%}",
-          "各页饱满" if not short else f"偏空: {', '.join(short)}")
+          ("各页饱满" + (f"（豁免页 {sorted(exempt)}）" if exempt else "")) if not short else f"偏空: {', '.join(short)}")
 
-    margin = 1.5 / 2.54 * 72
+    margin = args.margin_cm / 2.54 * 72
     outside = [(b[0], round(b[1])) for b in blocks if b[1] < margin - 3 or b[3] > w - margin + 3]
-    r.add("PASS" if not outside else "FAIL", "内容不越界",
+    r.add("PASS" if not outside else "FAIL", f"内容不越界（边距 ≥{args.margin_cm:.1f}cm）",
           "正常" if not outside else f"{outside[:3]}")
 
     # ---------- 图 ----------
@@ -275,7 +290,7 @@ def main() -> int:
     orphan_caps = []
     for pno, bs in by_page.items():
         last = max(bs, key=lambda b: b[4])
-        if last[6] > body_size + 1.5 and len(last[5]) < 40:
+        if pno not in exempt and last[6] > body_size + 1.5 and len(last[5]) < 40:
             orphans.append(f"p{pno}「{last[5][:14]}」")
         if any(c[0] == pno and c[1] == last[2] and c[3] in ("表", "Table") for c in cap_blocks):
             orphan_caps.append(f"p{pno}页末表题「{last[5][:14]}」")

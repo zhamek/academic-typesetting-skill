@@ -1,0 +1,18 @@
+# Branch C: 中文期刊 / 学报双栏排版
+profile: branch-c-cn-journal
+branch: C
+description: 中文期刊/学报双栏排版骨架
+engine: pandoc
+class: article
+classoption: twocolumn
+fontsize: 10pt
+papersize: a4
+geometry: top=2.0cm,bottom=2.0cm,left=1.8cm,right=1.8cm
+header: <SKILL>/templates/header-paper.tex
+citations: gbt
+number_sections: true
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 1.5
+qa_exempt_pages: []

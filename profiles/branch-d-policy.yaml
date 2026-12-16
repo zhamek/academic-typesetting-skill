@@ -1,0 +1,18 @@
+# Branch D: 政策 / 产业报告
+profile: branch-d-policy
+branch: D
+description: 政策研究、产业分析与决策咨询报告
+engine: pandoc
+class: article
+fontsize: 12pt
+papersize: a4
+geometry: top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm
+header: <SKILL>/templates/header-course.tex
+citations: csl
+csl: <SKILL>/templates/nature.csl
+number_sections: true
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 2.2
+qa_exempt_pages: [1]

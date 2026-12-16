@@ -1,0 +1,17 @@
+# Branch G: 行政公文（GB/T 9704—2012 参考几何）
+profile: branch-g-official
+branch: G
+description: 正式行政公文参考几何（建议优先使用单位红头模板）
+engine: pandoc
+class: ctexart
+fontsize: 16pt
+papersize: a4
+geometry: top=3.7cm,bottom=3.5cm,left=2.8cm,right=2.6cm
+header: <SKILL>/templates/header-ctex.tex
+citations: none
+number_sections: false
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 2.4
+qa_exempt_pages: [1]

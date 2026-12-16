@@ -35,7 +35,7 @@ author: "测试脚本"
 
 # 引言
 
-本研究测试中文正文与西文数字混排，浓度为 135 g/L，反应气体为 $\\ce{CO2}$，参数关系为 $\\alpha + \\beta = 1.5$。
+本研究测试中文正文与西文数字混排，浓度为 135 g/L，反应气体为 $\\ce{CO2}$，参数关系为 $\\alpha + \\beta = 1.5$ [@test2024]。
 
 # 实验参数
 
@@ -43,6 +43,18 @@ author: "测试脚本"
 | --- | --- | --- |
 | 温度 | 37.0 | °C |
 | 转速 | 200 | rpm |
+
+# 参考文献
+"""
+
+E2E_BIB = """@article{test2024,
+  author  = {Zhang, Wei and Li, Ming},
+  title   = {Regression test reference for academic typesetting},
+  journal = {Journal of Testing},
+  year    = {2024},
+  volume  = {1},
+  pages   = {1--10}
+}
 """
 
 CASES = {
@@ -85,37 +97,44 @@ def check(name: str, pdf: Path, fonts: str | None) -> bool:
 
 
 def run_e2e() -> bool:
-    """内置最小端到端测试：Markdown → PDF / DOCX → qa_pdf / qa_docx。"""
+    """内置最小端到端测试：CSL PDF + GB/T PDF + DOCX polish 三链路（含 --qa 三关）。"""
     ok = True
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         src = root / "sample.md"
         src.write_text(E2E_MD, encoding="utf-8")
+        bib = root / "refs.bib"
+        bib.write_text(E2E_BIB, encoding="utf-8")
 
         cases = [
-            ("e2e-pdf", "out.pdf", [sys.executable, str(QA), str(root / "out.pdf"), "--lang", "zh"],
-             "source: sample.md\noutput: out.pdf\nclass: article\n"),
-            ("e2e-docx", "out.docx", [sys.executable, str(QA_DOCX), str(root / "out.docx"), "--lang", "zh"],
-             ("source: sample.md\noutput: out.docx\n"
+            ("e2e-csl-pdf", "out_csl.pdf",
+             "profile: branch-a-course\nsource: sample.md\noutput: out_csl.pdf\ncitations: csl\nbibliography: refs.bib\nqa_exempt_pages: []\n"),
+            ("e2e-gbt-pdf", "out_gbt.pdf",
+             ("profile: branch-a-course\nsource: sample.md\noutput: out_gbt.pdf\n"
+              "citations: gbt\nbibliography: refs.bib\nimage_ext: auto\nqa_exempt_pages: []\n"
+              "filters: [\"<SKILL>/filters/latex-macros-to-unicode.lua\"]\n")),
+            ("e2e-docx-polish", "out.docx",
+             ("source: sample.md\noutput: out.docx\nbibliography: refs.bib\nimage_ext: auto\n"
+              "docx_polish: true\n"
               "extra_args: [\"--reference-doc=<SKILL>/templates/nature_style.docx\", "
               "\"--lua-filter=<SKILL>/filters/latex-macros-to-unicode.lua\"]\n")),
         ]
-        for name, out_name, qa_cmd, yaml_text in cases:
+        for name, out_name, yaml_text in cases:
             cfg = root / f"{name}.yaml"
             cfg.write_text(yaml_text, encoding="utf-8")
-            b = subprocess.run([sys.executable, str(BUILD), "--config", str(cfg)],
+            b = subprocess.run([sys.executable, str(BUILD), "--config", str(cfg), "--qa"],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if b.returncode != 0 or not (root / out_name).exists():
-                print(f"[FAIL] {name} 构建失败:\n{b.stdout}\n{b.stderr}")
+            tmp_left = (root / ".build_tmp").exists()
+            if b.returncode != 0 or not (root / out_name).exists() or tmp_left:
+                print(f"[FAIL] {name} 失败 (rc={b.returncode}, tmp_left={tmp_left}):\n{b.stdout}\n{b.stderr}")
                 ok = False
                 continue
-            q = subprocess.run(qa_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-            fails = len(re.findall(r"^\[FAIL\]", q.stdout, flags=re.M))
-            warns = len(re.findall(r"^\[WARN\]", q.stdout, flags=re.M))
-            passed = q.returncode == 0 and fails == 0
-            print(f"[{'PASS' if passed else 'FAIL'}] {name:<9} FAIL={fails} WARN={warns}")
+            fails = len(re.findall(r"^\[FAIL\]", b.stdout, flags=re.M))
+            warns = len(re.findall(r"^\[WARN\]", b.stdout, flags=re.M))
+            passed = fails == 0
+            print(f"[{'PASS' if passed else 'FAIL'}] {name:<15} FAIL={fails} WARN={warns}")
             if not passed:
-                print(q.stdout.rstrip())
+                print(b.stdout.rstrip())
             ok &= passed
     return ok
 

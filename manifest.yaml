@@ -26,7 +26,7 @@ entrypoints:
     description: 检查字体缺字与 pandoc/xelatex 是否可用。
 triggers:
   include: [排版, 论文, 报告, 课程报告, 三线表, PDF, DOCX, 学位论文, 中文排版]
-  exclude: [写正文, 英文润色, 画数据图, 画载体图, 读 PDF]
+  exclude: [写正文, 英文润色, 画数据图, 画载体图, 读 PDF, PPT, PPTX, 幻灯片]
 inputs:
   typeset_config:
     type: path
@@ -57,7 +57,10 @@ qa:
     - name: font-and-tools
       command: python scripts/preflight.py {source_md} --tools
       level: blocking
-  semantic: []
+  semantic:
+    - name: content-gate
+      command: python scripts/qa_content.py {source_md} --lang {lang}
+      level: blocking
   technical:
     - name: pdf-layout
       command: python scripts/qa_pdf.py {pdf} --lang {lang}
@@ -71,7 +74,7 @@ qa:
       level: warning
 dependencies:
   external: [pandoc, xelatex]
-  python: [PyYAML, pymupdf]
+  python: [PyYAML, pymupdf, python-docx]
   tools:
     pandoc: ">=3.0"
     xelatex: ">=2023"

@@ -644,7 +644,15 @@ def main() -> int:
     cfg: dict = {}
     if args.config:
         raw = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
-        cfg = dict(raw.get("docx_polish", raw))
+        dp = raw.get("docx_polish", raw)
+        if isinstance(dp, dict):
+            cfg = dict(dp)
+        elif dp is True:
+            cfg = {}
+        else:
+            cfg = {}
+        if "metadata" not in cfg and isinstance(raw.get("metadata"), dict):
+            cfg["metadata"] = dict(raw["metadata"])
     if args.header_left:
         cfg["header_left"] = args.header_left
     if args.header_right:

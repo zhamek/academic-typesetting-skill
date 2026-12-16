@@ -1,0 +1,17 @@
+# Branch F: 基金申请书（NSFC / NIH 等正文骨架）
+profile: branch-f-grant
+branch: F
+description: 基金申请书正文骨架（具体以当年度官方模板为准）
+engine: pandoc
+class: article
+fontsize: 12pt
+papersize: a4
+geometry: top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm
+header: <SKILL>/templates/header-course.tex
+citations: gbt
+number_sections: true
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 2.2
+qa_exempt_pages: [1]

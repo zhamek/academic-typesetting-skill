@@ -1,6 +1,6 @@
 ---
 name: academic-typesetting
-description: 学术文档的排版与交付引擎——单一 Markdown 源出 PDF/DOCX，管字体字号、三线表、图表题注、浮动体位置、CJK 断行与参考文献样式，并用脚本量测交付质量。触发：排版/论文/报告/三线表/PDF/DOCX/学位论文/课程报告/中文排版/quarto。
+description: 学术文档的排版与交付引擎——单一 Markdown 源出 PDF/DOCX，管字体字号、三线表、图表题注、浮动体位置、CJK 断行与参考文献样式，并用三关 QA 脚本量测交付质量。不管 PPTX（交由 nature-paper2ppt）。触发：排版/论文/报告/三线表/PDF/DOCX/学位论文/课程报告/中文排版。
 ---
 
 # 学术排版引擎
@@ -107,13 +107,14 @@ python "$S/scripts/qa_docx.py" output/report.docx
 | Word 里图留在上一页、图题掉到下一页顶 | 只给表题设了 `keep_with_next`，图片段落未设 `keep_with_next` | 图片段落必须 `keep_with_next = True`（`polish_docx.py` 自动处理） |
 | 同一份源既要 PDF 矢量图又要 Word 300+ dpi 位图 | Word 不支持直接嵌 `.pdf` 矢量图 | Markdown 里图片省掉扩展名，`typeset.yaml` 设 `image_ext: auto`（PDF 用 `.pdf`，DOCX 用 `.png`） |
 
-## 6 交付版面基线（中文课程报告 / 综述）
+## 6 交付版面基线（中文课程报告，唯一真源：`templates/header-course.tex`）
 
-- A4，页边距 2.2–2.5 cm，正文 11pt 宋体/Times，行距 1.17（≈1.4×字高）
-- 标题黑体：一级 14pt、二级 12pt、三级 11pt，段前 15/12/10pt、段后 7/5/4pt
-- 表：`\small`（正文 11pt → 表内 9pt；挤不下再降 `\footnotesize`）+ `\arraystretch` 1.0–1.15 + 定宽 `p{}` 右不齐；三线 1.5/0.75/1.5pt
-- 图：矢量 PDF，宽度 = 版心宽，图题在下；图内字号 = 印刷字号（按宽度作图，不缩放）
-- 参考文献：正文上标编号，列表 `\small`/`\footnotesize` 悬挂缩进
+- A4，页边距 2.5 cm，正文小四 12pt 宋体 / Times New Roman，行距 1.35（≈ Word 1.5 倍视觉行距），首行缩进 2 字符，段间距 0
+- 标题黑体 + 显式 `\setsansfont{Arial}`：一级 15pt、二级 13.5pt、三级 12pt，段前 16/12/9pt、段后 7/5/3pt
+- 表：`\small` + `\arraystretch` 1.15 + 定宽 `p{}`；三线 1.5/0.75/1.5pt 无竖线；DOCX 必须 `tblLayout=fixed`、`w:cantSplit`、`w:tblHeader`、清 `*Theme`
+- 图：矢量 PDF（DOCX 走 `image_ext: auto` 取 `.png`），宽度 = 版心宽，图题在下；图内字号 = 印刷字号
+- 参考文献：GB/T 7714（`citations: gbt`）或 Nature 上标数字（`templates/nature.csl` 保留 `zh-CN` 覆盖）；禁止 Source Han Serif SC
 - 页眉左标题右作者学号，首页不显示页眉；页脚居中页码
+- 分支预设见 `profiles/*.yaml`（对齐 Branch A–G），三关质检顺序：`qa_content.py`（内容闸）→ `qa_pdf.py` / `qa_docx.py`（版面闸 → 交付闸）
 
 数字与单位之间留 1/4 空（`135 g/L`、`531 kb`），不要写成 `135g/L`。

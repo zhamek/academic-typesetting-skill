@@ -1,0 +1,18 @@
+# Branch E: 技术文档 / 白皮书 / SOP
+profile: branch-e-techdoc
+branch: E
+description: 工程技术文档、白皮书、工具说明与 SOP
+engine: pandoc
+class: article
+fontsize: 11pt
+papersize: a4
+geometry: top=2.2cm,bottom=2.2cm,left=2.2cm,right=2.2cm
+header: <SKILL>/templates/header-cn.tex
+citations: csl
+csl: <SKILL>/templates/nature.csl
+number_sections: true
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 1.8
+qa_exempt_pages: [1]

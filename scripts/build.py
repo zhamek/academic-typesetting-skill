@@ -1,33 +1,49 @@
 # -*- coding: utf-8 -*-
-"""配置驱动的构建：一条命令把源文件变成 PDF/DOCX，并打印每页填充情况。
-
-之前每个项目都要现写一个 build.py——同样的 pandoc 参数抄一遍、页码量一遍。
-这里把参数收进 typeset.yaml，脚本只做三件事：拼命令、跑、量。
+"""配置驱动的构建：一条命令把源文件变成 PDF/DOCX，并串联三关 QA。
 
 用法：
     python build.py                      # 读当前目录 typeset.yaml
-    python build.py --config proj/typeset.yaml --qa
+    python build.py --config proj/typeset.yaml --preflight --qa
 
-typeset.yaml 示例见 templates/typeset.example.yaml。
+typeset.yaml 示例见 templates/typeset.example.yaml；分支预设见 profiles/*.yaml。
 """
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
-import time
 import sys
+import time
 from pathlib import Path
 
 import yaml
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
+PROFILES_DIR = SKILL_DIR / "profiles"
 sys.path.insert(0, str(Path(__file__).parent))
 from qa_pdf import body_zone, content_bottom  # noqa: E402
 
+PROFILE_ALIASES = {
+    "a": "branch-a-course",
+    "course": "branch-a-course",
+    "b": "branch-b-journal",
+    "journal": "branch-b-journal",
+    "c": "branch-c-cn-journal",
+    "cn-journal": "branch-c-cn-journal",
+    "d": "branch-d-policy",
+    "policy": "branch-d-policy",
+    "e": "branch-e-techdoc",
+    "techdoc": "branch-e-techdoc",
+    "f": "branch-f-grant",
+    "grant": "branch-f-grant",
+    "g": "branch-g-official",
+    "official": "branch-g-official",
+}
+
 DEFAULTS = {
     "engine": "pandoc",
-    "citations": "csl",   # csl（citeproc + nature.csl）| gbt（GB/T 7714）
+    "citations": "csl",   # csl（citeproc + nature.csl）| gbt（GB/T 7714）| none
     "class": "article",
     "fontsize": "11pt",
     "papersize": "a4",
@@ -44,9 +60,23 @@ def resolve_skill_vars(value: str) -> str:
     return value.replace("<SKILL>", SKILL_DIR.as_posix())
 
 
+def _load_profile(name: str) -> dict:
+    key = PROFILE_ALIASES.get(name.strip().lower(), name.strip())
+    cand = Path(key)
+    if not cand.is_absolute():
+        cand = PROFILES_DIR / (key if key.endswith((".yaml", ".yml")) else f"{key}.yaml")
+    if not cand.exists():
+        raise SystemExit(f"找不到 profile: {name}（期望 {cand}）")
+    return yaml.safe_load(cand.read_text(encoding="utf-8")) or {}
+
+
 def load_config(path: Path) -> dict:
+    user_cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     cfg = dict(DEFAULTS)
-    cfg.update(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+    if user_cfg.get("profile"):
+        cfg.update(_load_profile(str(user_cfg["profile"])))
+    cfg.update(user_cfg)
+
     for key in ("source", "output"):
         if not cfg.get(key):
             raise SystemExit(f"typeset.yaml 缺少 {key}")
@@ -61,7 +91,6 @@ def load_config(path: Path) -> dict:
         elif isinstance(val, str):
             cfg[key] = resolve_skill_vars(val)
 
-    # 若未显式指定 header / csl，按输出格式自动回退到 skill 自带模板（写 none/false 可禁用）
     out_suffix = Path(cfg["output"]).suffix.lower()
     if out_suffix == ".pdf" and "header" not in cfg:
         is_twocol = "twocolumn" in str(cfg.get("classoption", ""))
@@ -84,10 +113,49 @@ def load_config(path: Path) -> dict:
     return cfg
 
 
-def pandoc_cmd(cfg: dict, base: Path) -> list[str]:
+def _resolve_rel(p: str, base: Path | None) -> str:
+    if base is None:
+        return p
+    pp = Path(p)
+    return pp.as_posix() if pp.is_absolute() else (base / pp).resolve().as_posix()
+
+
+def common_pandoc_args(cfg: dict, out_suffix: str, base: Path | None = None) -> list[str]:
+    """统一构建 CSL/DOCX 与 GB/T 两条路线的共享 pandoc 参数。"""
+    args: list[str] = []
+    if cfg.get("number_sections"):
+        args.append("--number-sections")
+
+    rp = cfg["resource_path"]
+    rp_list = rp if isinstance(rp, list) else [rp]
+    if base is not None:
+        rp_list = [_resolve_rel(str(x), base) for x in rp_list]
+    args.append("--resource-path=" + os.pathsep.join(rp_list))
+
+    img_ext = cfg.get("image_ext")
+    if img_ext is True or str(img_ext).lower() == "auto":
+        img_ext = "pdf" if out_suffix == ".pdf" else "png"
+    if img_ext:
+        args.append(f"--default-image-extension={img_ext}")
+
+    for f in cfg.get("filters") or []:
+        fs = str(f)
+        flag = "--lua-filter" if fs.lower().endswith(".lua") else "--filter"
+        args.append(f"{flag}={fs}")
+
+    for arg in cfg.get("extra_args") or []:
+        s = str(arg)
+        if s.startswith("--filter=") and s.lower().endswith(".lua"):
+            s = "--lua-filter=" + s[len("--filter="):]
+        args.append(s)
+    return args
+
+
+def pandoc_cmd(cfg: dict) -> list[str]:
     out = Path(cfg["output"])
+    out_suffix = out.suffix.lower()
     cmd = ["pandoc", str(Path(cfg["source"])), "-o", str(out)]
-    if out.suffix.lower() == ".pdf":
+    if out_suffix == ".pdf":
         cmd += ["--pdf-engine=xelatex"]
         if cfg.get("header"):
             cmd.append(f"--include-in-header={cfg['header']}")
@@ -98,50 +166,35 @@ def pandoc_cmd(cfg: dict, base: Path) -> list[str]:
                 "-V", f"papersize={cfg['papersize']}"]
         if cfg.get("geometry"):
             cmd += ["-V", f"geometry:{cfg['geometry']}"]
-    if cfg.get("bibliography"):
+    if cfg.get("bibliography") and cfg.get("citations") != "none":
         cmd += ["--citeproc", f"--bibliography={cfg['bibliography']}"]
         if cfg.get("csl"):
             cmd.append(f"--csl={cfg['csl']}")
-    if cfg.get("number_sections"):
-        cmd.append("--number-sections")
-    rp = cfg["resource_path"]
-    cmd.append("--resource-path=" + os.pathsep.join(rp if isinstance(rp, list) else [rp]))
-    img_ext = cfg.get("image_ext")
-    if img_ext is True or str(img_ext).lower() == "auto":
-        img_ext = "pdf" if out.suffix.lower() == ".pdf" else "png"
-    if img_ext:
-        cmd.append(f"--default-image-extension={img_ext}")
-    for f in cfg.get("filters") or []:
-        flag = "--lua-filter" if str(f).lower().endswith(".lua") else "--filter"
-        cmd.append(f"{flag}={f}")
-    extra = []
-    for arg in cfg.get("extra_args") or []:
-        s = str(arg)
-        if s.startswith("--filter=") and s.lower().endswith(".lua"):
-            s = "--lua-filter=" + s[len("--filter="):]
-        extra.append(s)
-    cmd += extra
+    cmd += common_pandoc_args(cfg, out_suffix)
     return cmd
 
 
-def build_gbt(cfg: dict, base: Path) -> Path:
-    """GB/T 7714 路线：pandoc → .tex，再 xelatex → bibtex → xelatex ×2。
+def build_gbt(cfg: dict, base: Path) -> tuple[Path, Path, Path]:
+    """GB/T 7714 路线：在 .build_tmp/ 内完成 pandoc → .tex，再 xelatex → bibtex → xelatex ×2。
 
-    latexmk 本可以串起这几步，但它在本机 Git Bash 下 spawn bibtex 返回 127，
-    所以这里显式按顺序调，失败即停。
+    返回 (out_pdf, xelatex_log, tmp_dir)，便于先让 qa_pdf.py --log 验收再清理 .build_tmp/。
     """
-    out_pdf = base / cfg["output"]
-    # .tex 放在项目根目录而不是 output/：前导、wrapper、.bib 都是相对根的路径，
-    # 在 output/ 里编译会找不到 \input 和参考文献库。
-    # 文件名固定用 ASCII：中文/带空格的 stem 会让本机 MiKTeX 的 bibtex 更容易崩。
-    tex = base / "build_report.tex"
+    out_pdf = (base / cfg["output"]).resolve()
+    tmp_dir = (base / ".build_tmp").resolve()
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    tmp_dir.mkdir(parents=True, exist_ok=True)
 
-    cmd = ["pandoc", cfg["source"], "-o", str(tex), "-s", "--natbib",
-           "-V", "biblio-style=gbt7714-numeric",
-           "-V", f"documentclass={cfg['class']}",
-           "-V", f"fontsize={cfg['fontsize']}",
-           "-V", f"papersize={cfg['papersize']}",
-           f"--include-in-header={(SKILL_DIR / 'templates' / 'gbt-on.tex').as_posix()}"]
+    tex = tmp_dir / "build_report.tex"
+    src_abs = _resolve_rel(cfg["source"], base)
+
+    cmd = [
+        "pandoc", src_abs, "-o", str(tex), "-s", "--natbib",
+        "-V", "biblio-style=gbt7714-numeric",
+        "-V", f"documentclass={cfg['class']}",
+        "-V", f"fontsize={cfg['fontsize']}",
+        "-V", f"papersize={cfg['papersize']}",
+        f"--include-in-header={(SKILL_DIR / 'templates' / 'gbt-on.tex').as_posix()}",
+    ]
     if cfg.get("header"):
         cmd.append(f"--include-in-header={cfg['header']}")
     if cfg.get("classoption"):
@@ -149,57 +202,49 @@ def build_gbt(cfg: dict, base: Path) -> Path:
     if cfg.get("geometry"):
         cmd += ["-V", f"geometry:{cfg['geometry']}"]
     if cfg.get("bibliography"):
-        cmd.append(f"--metadata=bibliography={cfg['bibliography']}")
-    if cfg.get("number_sections"):
-        cmd.append("--number-sections")
-    cmd.append("--resource-path=" + os.pathsep.join(
-        cfg["resource_path"] if isinstance(cfg["resource_path"], list) else [cfg["resource_path"]]))
-    for f in cfg.get("filters") or []:
-        cmd.append(f"--filter={f}")
-    cmd += cfg.get("extra_args") or []
+        bib_abs = _resolve_rel(cfg["bibliography"], base)
+        cmd.append(f"--metadata=bibliography={bib_abs}")
+    cmd += common_pandoc_args(cfg, ".pdf", base=base)
 
     print("$ " + " ".join(cmd))
-    res = subprocess.run(cmd, cwd=str(base), capture_output=True, text=True,
+    res = subprocess.run(cmd, cwd=str(tmp_dir), capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
     if res.returncode != 0:
         print("pandoc 失败：\n" + (res.stderr or "")[-1500:])
         raise SystemExit(res.returncode)
+
+    # 让 xelatex 也能找到相对项目根目录的插图
+    tex_env = dict(os.environ)
+    tex_env["TEXINPUTS"] = f"{tmp_dir}{os.pathsep}{base.resolve()}{os.pathsep}" + tex_env.get("TEXINPUTS", "")
 
     for step in (["xelatex", "-interaction=nonstopmode", tex.name],
                  ["bibtex", tex.stem],
                  ["xelatex", "-interaction=nonstopmode", tex.name],
                  ["xelatex", "-interaction=nonstopmode", tex.name]):
         print("$ " + " ".join(step))
-        r = subprocess.run(step, cwd=str(base), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace")
-        # 只对 xelatex 严格：本机 MiKTeX 的 bibtex 会在退出时崩溃（139），
-        # 但 .bbl 是完整的，所以以产物为准而不是返回码。
+        r = subprocess.run(step, cwd=str(tmp_dir), env=tex_env, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
         if step[0] == "xelatex" and r.returncode != 0:
             print((r.stdout or "")[-1500:])
             raise SystemExit(r.returncode)
         if step[0] == "bibtex":
-            bbl = base / (tex.stem + ".bbl")
+            bbl = tmp_dir / (tex.stem + ".bbl")
             last = r
-            for attempt in range(30):
+            for _ in range(30):
                 if bbl.exists() and bbl.stat().st_size > 0:
                     break
-                # 本机 MiKTeX 的 bibtex 约七成概率在退出时崩溃（0xC0000374），失败时 .bbl 为 0 字节。
                 time.sleep(0.4)
-                last = subprocess.run(step, cwd=str(base), capture_output=True,
+                last = subprocess.run(step, cwd=str(tmp_dir), env=tex_env, capture_output=True,
                                       text=True, encoding="utf-8", errors="replace")
             if not bbl.exists() or bbl.stat().st_size == 0:
                 print("bibtex 连试 30 次都没有产出 .bbl：")
                 print((last.stdout or "") + (last.stderr or ""))
                 raise SystemExit(1)
 
-    produced = base / (tex.stem + ".pdf")
+    produced = tmp_dir / (tex.stem + ".pdf")
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
-    if produced != out_pdf:
-        produced.replace(out_pdf)
-    # 中间文件只留 .tex 便于排查，其余清掉
-    for ext in (".aux", ".log", ".bbl", ".blg", ".out", ".toc"):
-        (base / (tex.stem + ext)).unlink(missing_ok=True)
-    return out_pdf
+    shutil.copy2(produced, out_pdf)
+    return out_pdf, tmp_dir / (tex.stem + ".log"), tmp_dir
 
 
 def report_pages(pdf: Path) -> None:
@@ -207,9 +252,7 @@ def report_pages(pdf: Path) -> None:
 
     doc = fitz.open(pdf)
     top = body_zone(doc[0].rect.height)[0]
-    h = doc[0].rect.height
     bottoms = {p: content_bottom(doc, p) for p in range(1, doc.page_count + 1)}
-    # 单页文档没有"正文页"可比，参考取全页最大；仍太小时直接不评估
     ref = [b for p, b in bottoms.items() if p != doc.page_count] or list(bottoms.values())
     full = max(ref, default=top)
     if full - top < 50:
@@ -227,65 +270,105 @@ def report_pages(pdf: Path) -> None:
         print(f"提示：{gaps} 页有留白，看 contact_sheet.py 判断是浮动体掉页还是末页正常结束")
 
 
+def run_qa_gates(cfg: dict, cfg_path: Path, out: Path, xelatex_log: Path | None) -> int:
+    """三关质检：内容闸 → 版面闸 → 交付闸。"""
+    base = cfg_path.parent
+    lang = cfg.get("lang", "zh")
+    scripts_dir = Path(__file__).parent
+
+    print("\n--- [Gate 1/3] 内容闸 (qa_content.py) ---")
+    c_cmd = [sys.executable, str(scripts_dir / "qa_content.py"),
+             _resolve_rel(cfg["source"], base), "--lang", lang]
+    if cfg.get("bibliography"):
+        c_cmd += ["--bib", _resolve_rel(cfg["bibliography"], base)]
+    rc_content = subprocess.run(c_cmd).returncode
+
+    print("\n--- [Gate 2&3/3] 版面闸 & 交付闸 ---")
+    if out.suffix.lower() == ".pdf":
+        cmd = [sys.executable, str(scripts_dir / "qa_pdf.py"), str(out), "--lang", lang]
+        if cfg.get("fonts"):
+            cmd += ["--fonts", str(cfg["fonts"])]
+        if xelatex_log and xelatex_log.exists():
+            cmd += ["--log", str(xelatex_log)]
+        if cfg.get("qa_margin_cm") is not None:
+            cmd += ["--margin-cm", str(cfg["qa_margin_cm"])]
+        exempt = cfg.get("qa_exempt_pages")
+        if exempt:
+            exempt_str = ",".join(str(x) for x in exempt) if isinstance(exempt, list) else str(exempt)
+            cmd += ["--exempt-pages", exempt_str]
+        rc_layout = subprocess.run(cmd).returncode
+    else:
+        cmd = [sys.executable, str(scripts_dir / "qa_docx.py"), str(out), "--lang", lang]
+        rc_layout = subprocess.run(cmd).returncode
+
+    return 0 if (rc_content == 0 and rc_layout == 0) else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default="typeset.yaml")
-    ap.add_argument("--qa", action="store_true", help="构建后直接跑交付闸")
+    ap.add_argument("--qa", action="store_true", help="构建后串联内容闸 + 版面/交付闸")
     ap.add_argument("--preflight", action="store_true", help="构建前查字体缺字与工具")
     args = ap.parse_args()
 
-    cfg_path = Path(args.config)
+    cfg_path = Path(args.config).resolve()
     if not cfg_path.exists():
         print(f"找不到配置 {cfg_path}（示例：templates/typeset.example.yaml）")
         return 1
     cfg = load_config(cfg_path)
+    base = cfg_path.parent
 
     if args.preflight:
         pre = Path(__file__).parent / "preflight.py"
         r = subprocess.run([sys.executable, str(pre), cfg["source"],
                             "--fonts", cfg.get("fonts", "SimSun,SimHei,Times New Roman")],
-                           cwd=str(cfg_path.parent))
+                           cwd=str(base))
         if r.returncode != 0:
-            print("预检失败，先修字体再编译（加 --qa 可跳过后续闸门）")
+            print("预检失败，先修字体再编译")
             return r.returncode
 
-    if cfg.get("citations") == "gbt":
-        out = build_gbt(cfg, cfg_path.parent)
-    else:
-        out_target = cfg_path.parent / cfg["output"]
-        out_target.parent.mkdir(parents=True, exist_ok=True)
-        cmd = ["quarto", "render", str(cfg["source"]), "--to",
-               "pdf" if str(cfg["output"]).lower().endswith(".pdf") else "docx"] \
-            if cfg["engine"] == "quarto" else pandoc_cmd(cfg, cfg_path.parent)
+    tmp_dir: Path | None = None
+    xelatex_log: Path | None = None
+    try:
+        if cfg.get("citations") == "gbt":
+            out, xelatex_log, tmp_dir = build_gbt(cfg, base)
+        else:
+            out_target = base / cfg["output"]
+            out_target.parent.mkdir(parents=True, exist_ok=True)
+            cmd = ["quarto", "render", str(cfg["source"]), "--to",
+                   "pdf" if str(cfg["output"]).lower().endswith(".pdf") else "docx"] \
+                if cfg["engine"] == "quarto" else pandoc_cmd(cfg)
 
-        print("$ " + " ".join(cmd))
-        res = subprocess.run(cmd, cwd=str(cfg_path.parent), capture_output=True,
-                             text=True, encoding="utf-8", errors="replace")
-        if res.returncode != 0:
-            tail = (res.stderr or res.stdout or "")[-2000:]
-            print("构建失败：\n" + tail)
-            return res.returncode
-        out = out_target
-    if out.suffix.lower() == ".pdf":
-        report_pages(out)
-    elif out.suffix.lower() == ".docx":
-        fixer = SKILL_DIR / "templates" / "fix_docx_tables.py"
-        if fixer.exists():
-            subprocess.run([sys.executable, str(fixer), str(out)], check=False)
-        if cfg.get("docx_polish"):
-            polisher = Path(__file__).parent / "polish_docx.py"
-            if polisher.exists():
-                subprocess.run([sys.executable, str(polisher), str(out),
-                                "--in-place", "--config", str(cfg_path)], check=True)
-    print(f"\n输出 → {out}")
+            print("$ " + " ".join(cmd))
+            res = subprocess.run(cmd, cwd=str(base), capture_output=True,
+                                 text=True, encoding="utf-8", errors="replace")
+            if res.returncode != 0:
+                tail = (res.stderr or res.stdout or "")[-2000:]
+                print("构建失败：\n" + tail)
+                return res.returncode
+            out = out_target
 
-    if args.qa:
-        qa = Path(__file__).parent / ("qa_pdf.py" if out.suffix.lower() == ".pdf" else "qa_docx.py")
-        cmd = [sys.executable, str(qa), str(out), "--lang", cfg.get("lang", "zh")]
-        if cfg.get("fonts") and out.suffix.lower() == ".pdf":
-            cmd += ["--fonts", cfg["fonts"]]
-        return subprocess.run(cmd).returncode
-    return 0
+        if out.suffix.lower() == ".pdf":
+            report_pages(out)
+        elif out.suffix.lower() == ".docx":
+            if cfg.get("docx_polish"):
+                polisher = Path(__file__).parent / "polish_docx.py"
+                if polisher.exists():
+                    subprocess.run([sys.executable, str(polisher), str(out),
+                                    "--in-place", "--config", str(cfg_path)], check=True)
+            else:
+                fixer = SKILL_DIR / "templates" / "fix_docx_tables.py"
+                if fixer.exists():
+                    subprocess.run([sys.executable, str(fixer), str(out)], check=False)
+
+        print(f"\n输出 → {out}")
+
+        if args.qa:
+            return run_qa_gates(cfg, cfg_path, out, xelatex_log)
+        return 0
+    finally:
+        if tmp_dir and tmp_dir.exists():
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

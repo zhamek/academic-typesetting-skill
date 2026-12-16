@@ -1,0 +1,18 @@
+# Branch A: 中文课程报告 / 实验报告 / 学位论文（默认）
+# 唯一真源：templates/header-course.tex（12pt 小四正文，1.35 倍行距，15/13.5/12pt 黑体+Arial 标题）
+profile: branch-a-course
+branch: A
+description: 中文课程论文、实验/实习报告、学位论文（默认分支）
+engine: pandoc
+class: article
+fontsize: 12pt
+papersize: a4
+geometry: top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm
+header: <SKILL>/templates/header-course.tex
+citations: gbt
+number_sections: true
+image_ext: auto
+lang: zh
+fonts: SimSun,SimHei,Times New Roman
+qa_margin_cm: 2.2
+qa_exempt_pages: [1]
